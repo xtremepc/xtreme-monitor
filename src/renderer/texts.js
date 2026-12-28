@@ -16,7 +16,9 @@ export const SENSOR_WHAT = ['cpu.temp', 'cpu.power', 'cpu.clocks', 'gpu', 'gpu.l
 export const FOLDERS = ['temp', 'downloads'];
 export const LEVELS = ['ok', 'warn', 'bad'];
 // Contatori con singolare e plurale: chiave.one / chiave.other.
-export const PLURALS = ['count.conns', 'count.procs', 'count.countries', 'count.alerts'];
+export const PLURALS = ['count.conns', 'count.procs', 'count.countries', 'count.alerts', 'perf.cores.n', 'perf.net.idle'];
+// Gruppi dei sensori in Prestazioni (views/performance.js), più le ventole.
+export const SENSOR_GROUP_KEYS = ['cpu', 'gpu', 'storage', 'motherboard', 'battery', 'other', 'fans'];
 // Stati delle connessioni (src/main/conns: netstat.js e lsof.js).
 export const CONN_STATES = ['established', 'listen', 'time_wait', 'close_wait', 'syn_sent', 'other', 'unknown'];
 // Esiti della firma (src/main/signature.js) + «in corso» quando non è ancora arrivata.
@@ -34,6 +36,13 @@ export function textKeys() {
     ...PLURALS.flatMap((k) => [`${k}.one`, `${k}.other`]),
     ...CONN_STATES.map((s) => `state.${s}`),
     ...SIGN_STATES.map((s) => `sign.${s}`),
+    ...SENSOR_GROUP_KEYS.map((g) => `group.${g}`),
+    // Finestra Informazioni (views/dialogs.js): descrizioni e licenze scritte nelle tabelle.
+    'about.tp.electron', 'about.tp.si', 'about.tp.mmdb', 'about.tp.lhm', 'about.tp.archivo', 'about.tp.dbip', 'about.tp.atlas',
+    'about.lic.pd', 'about.lic.terms', 'about.lic.public', 'about.source',
+    'about.list.ipsum', 'about.list.spamhaus', 'about.list.tor', 'about.list.feodo',
+    // Prestazioni: chiavi scelte con un'espressione (views/performance.js).
+    'perf.disk.mac.system', 'perf.disk.mac.data', 'perf.battery.charging', 'perf.battery.discharging',
   ];
 }
 

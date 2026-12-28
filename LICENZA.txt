@@ -1,0 +1,117 @@
+LICENZA D'USO GRATUITA - XTREME MONITOR
+=======================================
+
+Copyright (c) 2026 Xtreme Pc s.a.s. di Ferrero Carlo & C. Tutti i diritti riservati.
+
+Il programma «Xtreme Monitor» (di seguito «Software»), in ogni sua versione per Windows e per Mac,
+compresi i file e i programmi di supporto che lo accompagnano, è di proprietà esclusiva di Xtreme
+Pc s.a.s. di Ferrero Carlo & C. (di seguito «Titolare») ed è protetto dalla legge sul diritto
+d'autore (Legge 22 aprile 1941, n. 633) e dai trattati internazionali. Il Software viene concesso
+in licenza d'uso, non venduto.
+
+Installando, copiando o usando il Software accetti questa licenza. Se non la accetti, non usare
+il Software e cancellalo.
+
+1. COSA PUOI FARE
+   a) Usare il Software gratuitamente, su qualsiasi numero di computer, per scopi personali o
+      professionali, anche all'interno di un'azienda.
+   b) Fare copie del Software e darle ad altri, purché:
+      - le copie siano complete e identiche all'originale, insieme a questo file LICENZA.txt;
+      - vengano date gratuitamente, senza chiedere alcun compenso.
+
+2. COSA NON PUOI FARE
+   a) Modificare, adattare, tradurre o creare opere derivate dal Software, in tutto o in parte.
+   b) Decompilare, disassemblare o in altro modo risalire al codice sorgente, salvo nei limiti
+      in cui la legge lo consente espressamente e nonostante questo divieto (art. 64-quater
+      della Legge 633/1941).
+   c) Vendere, noleggiare, concedere in sublicenza o distribuire il Software a pagamento, anche
+      come parte di altri prodotti o servizi.
+   d) Rimuovere o alterare il nome del Titolare, gli avvisi di copyright o questa licenza.
+   e) Presentare il Software come proprio o di altri.
+
+3. PROPRIETÀ
+   Tutti i diritti sul Software che questa licenza non concede espressamente restano al Titolare.
+   Il nome e i marchi di Xtreme Pc s.a.s. di Ferrero Carlo & C., compreso il logo Xtreme, non
+   possono essere usati senza il suo permesso scritto.
+
+4. COMPONENTI E DATI DI TERZI
+   Il Software contiene componenti e dati di terzi distribuiti con licenze proprie, che restano
+   valide per quei componenti e prevalgono su questa licenza dove sono in contrasto, tra cui:
+   a) Electron e Chromium (licenza MIT e altre licenze open source), systeminformation e
+      mmdb-lib (licenza MIT);
+   b) solo nella versione per Windows, LibreHardwareMonitorLib (Mozilla Public License 2.0),
+      usata dal programma di supporto che legge i sensori; il suo codice sorgente è disponibile
+      su https://github.com/LibreHardwareMonitor/LibreHardwareMonitor;
+   c) il carattere Archivo (SIL Open Font License 1.1, il cui testo è incluso nel Software);
+   d) gli archivi «IP to Country Lite» e «IP to ASN Lite» di DB-IP (licenza Creative Commons
+      Attribuzione 4.0): IP Geolocation by DB-IP (https://db-ip.com);
+   e) i confini dei paesi di Natural Earth tramite world-atlas (pubblico dominio), da cui sono
+      ricavati i puntini della mappa;
+   f) le liste pubbliche di indirizzi IP malevoli, ciascuna con le condizioni della sua fonte:
+      IPsum livello 5 (Unlicense), Spamhaus DROP (condizioni d'uso di Spamhaus), elenco dei nodi
+      di uscita di Tor (Tor Project) e Feodo Tracker di abuse.ch (CC0). Le liste appartengono ai
+      rispettivi autori; il Titolare non le controlla e non ne garantisce la correttezza.
+   L'elenco completo, con le fonti e le date delle liste, è nella finestra «Impostazioni e info»
+   del Software.
+
+5. NATURA INDICATIVA DEGLI AVVISI
+   Il Software mostra cosa succede nel computer e segnala, con livelli come «da controllare» o
+   «sospetto», programmi e collegamenti che meritano attenzione. Questi avvisi sono soltanto
+   indicativi: nascono da regole semplici e da liste pubbliche che possono essere incomplete,
+   superate o sbagliate. Il Software NON è un antivirus e non sostituisce un antivirus o un
+   controllo professionale. Il Titolare non garantisce che il Software rilevi programmi dannosi,
+   intrusioni o collegamenti pericolosi, né che non segnali per errore programmi e collegamenti
+   del tutto innocui.
+
+6. CHIUSURA DEI PROCESSI
+   Il Software permette di chiudere i programmi in esecuzione, anche in modo forzato e, con
+   «Sblocca tutto», con i permessi di amministratore. Chiudere un programma può far perdere il
+   lavoro non salvato e chiudere un componente del sistema può rendere il computer instabile o
+   farlo riavviare. La decisione di chiudere un processo spetta a te, che ne sei responsabile:
+   il Software chiede sempre una conferma e protegge i processi vitali che conosce, ma non può
+   conoscerli tutti.
+
+7. ASSENZA DI GARANZIA
+   Il Software è fornito gratuitamente «così com'è», senza garanzie di alcun tipo, espresse o
+   implicite, comprese quelle di funzionamento, di idoneità a uno scopo particolare e di assenza
+   di errori. Temperature, consumi e altri valori dei sensori dipendono da ciò che il computer
+   rende disponibile e possono mancare o essere imprecisi.
+
+8. LIMITAZIONE DI RESPONSABILITÀ
+   Nei limiti massimi consentiti dalla legge, il Titolare non risponde di danni diretti o
+   indiretti, perdita di dati, mancato guadagno o interruzione dell'attività derivanti dall'uso
+   o dall'impossibilità di usare il Software, dagli avvisi che mostra o non mostra e dalla
+   chiusura di processi. Resta ferma la responsabilità per dolo o colpa grave (art. 1229 del
+   Codice civile) e quella che la legge non permette di escludere.
+
+9. DATI E COLLEGAMENTI
+   Il Software non chiede account, non raccoglie dati personali e non invia al Titolare nessuna
+   informazione sul computer, sui programmi o sui collegamenti. Processi, collegamenti e
+   indirizzi IP si analizzano solo sul computer; paese e proprietario degli indirizzi si
+   leggono dagli archivi DB-IP inclusi nel Software, senza richieste in rete. Per funzionare il
+   Software si collega soltanto a:
+   a) le fonti delle liste di IP, per scaricarle all'avvio e ogni 12 ore:
+      raw.githubusercontent.com (IPsum), www.spamhaus.org (DROP), check.torproject.org (Tor) e
+      feodotracker.abuse.ch (Feodo Tracker);
+   b) il sito del Titolare, all'indirizzo https://xtremepc.it/monitor/version.json, al massimo
+      una volta al giorno, per sapere se esiste una nuova versione;
+   c) il server dei nomi (DNS) configurato nel computer, attraverso il sistema operativo, per
+      leggere il nome dei server a cui i programmi sono collegati (ricerca inversa: la
+      richiesta contiene l'indirizzo IP di quel server, come succede quando il sistema risolve
+      un nome).
+   In queste richieste viaggiano solo i dati tecnici necessari (per esempio l'indirizzo IP del
+   computer, che ogni collegamento a internet comunica, e la versione del Software); il confronto
+   con le liste avviene sul computer. Le pagine web (sito del Titolare, PawnIO, fonti dei dati)
+   si aprono nel browser solo quando premi il relativo pulsante o collegamento.
+
+10. AGGIORNAMENTI E DURATA
+   Il Titolare può pubblicare nuove versioni del Software, ma non è obbligato a farlo né a
+   fornire assistenza. La licenza vale finché usi il Software e termina automaticamente se non
+   ne rispetti le condizioni: in quel caso devi smettere di usarlo e cancellarne ogni copia.
+
+11. LEGGE APPLICABILE
+   Questa licenza è regolata dalla legge italiana. Per ogni controversia è competente il foro
+   della sede del Titolare, salvo quando la legge stabilisce un foro diverso che non può essere
+   derogato (per esempio quello del consumatore).
+
+Xtreme Pc s.a.s. di Ferrero Carlo & C.

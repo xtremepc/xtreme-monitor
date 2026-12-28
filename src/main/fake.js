@@ -358,7 +358,14 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
       net: (() => {
         const rx = 1.6 * MB + wave(s, 5, 8) * 1.6 * MB;
         const tx = 180 * 1024 + wave(s, 6, 6) * 260 * 1024;
-        return { rxSec: Math.round(rx), txSec: Math.round(tx), ifaces: [{ name: win ? 'Ethernet' : 'en0', rxSec: Math.round(rx), txSec: Math.round(tx) }] };
+        // Una scheda attiva, una con poco traffico e alcune ferme (come su un PC vero).
+        const small = Math.round(2 * 1024 + wave(s, 19, 11) * 6 * 1024);
+        const ifaces = win
+          ? [{ name: 'Ethernet', rxSec: Math.round(rx), txSec: Math.round(tx) }, { name: 'Wi-Fi', rxSec: small, txSec: Math.round(small / 3) },
+            { name: 'vEthernet (WSL)', rxSec: 0, txSec: 0 }, { name: 'Loopback Pseudo-Interface 1', rxSec: 0, txSec: 0 }]
+          : [{ name: 'en0', rxSec: Math.round(rx), txSec: Math.round(tx) }, { name: 'utun3', rxSec: small, txSec: Math.round(small / 3) },
+            { name: 'lo0', rxSec: 0, txSec: 0 }, { name: 'awdl0', rxSec: 0, txSec: 0 }, { name: 'bridge0', rxSec: 0, txSec: 0 }];
+        return { rxSec: Math.round(rx + small), txSec: Math.round(tx + small / 3), ifaces };
       })(),
       disks: win
         ? [{ mount: 'C:', label: 'NTFS', size: 1000 * GB, used: 612 * GB, readSec: Math.round(wave(s, 7, 5) * 9 * MB), writeSec: Math.round(wave(s, 8, 5) * 4 * MB) },
@@ -372,7 +379,7 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
 
   function perfStatic() {
     return win
-      ? { manufacturer: 'Micro-Star International Co., Ltd.', model: 'MS-7E26', os: 'Microsoft Windows 11 Pro', osVersion: '10.0.26100', cpu: 'AMD Ryzen 7 7800X3D', cores: 16, board: 'MAG B650 TOMAHAWK WIFI', gpusStatic: [{ name: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', vramMB: 12282 }] }
+      ? { manufacturer: 'Micro-Star International Co., Ltd.', model: 'MS-7E26', os: 'Microsoft Windows 11 Pro', osVersion: '10.0.26100', cpu: 'AMD Ryzen 7 7800X3D', cores: 16, board: 'MAG B650 TOMAHAWK WIFI', gpusStatic: [{ name: 'AMD Radeon(TM) Graphics', vendor: 'Advanced Micro Devices, Inc.', vramMB: 512 }, { name: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', vramMB: 12282 }] }
       : { manufacturer: 'Apple Inc.', model: 'Mac16,11', os: 'macOS', osVersion: '27.2.1', cpu: 'Apple M4 Pro', cores: 12, board: null, gpusStatic: [{ name: 'Apple M4 Pro', vendor: 'Apple', vramMB: null }] };
   }
 
@@ -382,10 +389,22 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
       return {
         source: 'lhm',
         cpu: { tempC: null, powerW: null, clocksMHz: Array.from({ length: 8 }, (_, i) => Math.round(4200 + wave(s, i, 5) * 800)) },
-        gpus: [{ name: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', loadPct: Math.round(8 + wave(s, 11, 10) * 22), tempC: Math.round(44 + wave(s, 12, 30) * 8),
-          memUsed: 3.1 * GB, memTotal: 12 * GB, clockMHz: Math.round(1900 + wave(s, 13, 8) * 500), fanRpm: Math.round(1100 + wave(s, 14, 20) * 300), powerW: Math.round(38 + wave(s, 15, 9) * 40) }],
-        temps: [{ group: 'motherboard', label: 'Scheda madre', c: 38 }, { group: 'storage', label: 'Samsung SSD 990 PRO 1TB', c: 41 }],
-        fans: [{ label: 'CPU', rpm: Math.round(980 + wave(s, 16, 15) * 200) }, { label: 'Sistema 1', rpm: 820 }],
+        // Due GPU: l'integrata del processore (pochi sensori) e la dedicata NVIDIA.
+        gpus: [
+          { name: 'AMD Radeon(TM) Graphics', vendor: 'AMD', loadPct: Math.round(1 + wave(s, 20, 13) * 4), tempC: null,
+            memUsed: 0.3 * GB, memTotal: 0.5 * GB, clockMHz: 2200, fanRpm: null, powerW: null },
+          { name: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', loadPct: Math.round(8 + wave(s, 11, 10) * 22), tempC: Math.round(44 + wave(s, 12, 30) * 8),
+            memUsed: 3.1 * GB, memTotal: 12 * GB, clockMHz: Math.round(1900 + wave(s, 13, 8) * 500), fanRpm: Math.round(1100 + wave(s, 14, 20) * 300), powerW: Math.round(38 + wave(s, 15, 9) * 40) },
+        ],
+        temps: [
+          { group: 'gpu', label: 'NVIDIA GeForce RTX 4070 GPU Core', c: Math.round(44 + wave(s, 12, 30) * 8) },
+          { group: 'gpu', label: 'NVIDIA GeForce RTX 4070 GPU Hot Spot', c: Math.round(54 + wave(s, 12, 30) * 8) },
+          { group: 'motherboard', label: 'Nuvoton NCT6687D System', c: 38 },
+          { group: 'motherboard', label: 'Nuvoton NCT6687D VRM MOS', c: 46 },
+          { group: 'storage', label: 'Samsung SSD 990 PRO 1TB Temperature', c: 41 },
+          { group: 'storage', label: 'WDC WD20EZBX Temperature', c: 34 },
+        ],
+        fans: [{ label: 'CPU', rpm: Math.round(980 + wave(s, 16, 15) * 200) }, { label: 'Pump', rpm: 2410 }, { label: 'System Fan #1', rpm: 820 }, { label: 'System Fan #2', rpm: 790 }],
         disksHealth: [{ name: 'Samsung SSD 990 PRO 1TB', tempC: 41, healthPct: 98 }, { name: 'WDC WD20EZBX', tempC: 34, healthPct: null }],
         missing: [{ what: 'cpu.temp', why: 'needs_pawnio' }, { what: 'cpu.power', why: 'needs_pawnio' }],
       };
@@ -394,10 +413,17 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
       source: 'mac',
       cpu: { tempC: Math.round((52 + wave(s, 17, 25) * 10) * 10) / 10, powerW: Math.round((6 + wave(s, 18, 6) * 9) * 10) / 10, clocksMHz: [] },
       gpus: [{ name: 'Apple M4 Pro', vendor: 'Apple', loadPct: Math.round(4 + wave(s, 11, 10) * 14), tempC: Math.round(46 + wave(s, 12, 30) * 6), memUsed: null, memTotal: null, clockMHz: null, fanRpm: null, powerW: Math.round((1 + wave(s, 15, 9) * 4) * 10) / 10 }],
-      temps: [{ group: 'cpu', label: 'CPU (media)', c: 55 }, { group: 'battery', label: 'Batteria', c: 31 }],
-      fans: [{ label: 'Ventola', rpm: Math.round(1200 + wave(s, 16, 15) * 300) }],
-      disksHealth: [{ name: 'APPLE SSD AP1024Z', tempC: null, healthPct: null }],
-      missing: [{ what: 'cpu.clocks', why: 'not_exposed' }, { what: 'disks.health', why: 'not_exposed' }],
+      temps: [
+        { group: 'cpu', label: 'PMU tdie1', c: Math.round(52 + wave(s, 17, 25) * 10) }, { group: 'cpu', label: 'PMU tdie2', c: Math.round(54 + wave(s, 21, 25) * 10) },
+        { group: 'cpu', label: 'PMU tdie3', c: Math.round(50 + wave(s, 22, 25) * 10) }, { group: 'cpu', label: 'PMU tdie4', c: Math.round(53 + wave(s, 23, 25) * 10) },
+        { group: 'gpu', label: 'GPU 1', c: Math.round(46 + wave(s, 12, 30) * 6) }, { group: 'gpu', label: 'GPU 2', c: Math.round(47 + wave(s, 24, 30) * 6) },
+        { group: 'storage', label: 'NAND CH0 temp', c: 38 },
+        { group: 'battery', label: 'gas gauge battery', c: 31 },
+        { group: 'other', label: 'PMU tcal', c: 51 },
+      ],
+      fans: [{ label: 'Ventola sinistra', rpm: Math.round(1200 + wave(s, 16, 15) * 300) }, { label: 'Ventola destra', rpm: Math.round(1260 + wave(s, 25, 15) * 300) }],
+      disksHealth: [{ name: 'APPLE SSD AP1024Z', tempC: 38, healthPct: 99 }],
+      missing: [{ what: 'cpu.clocks', why: 'not_exposed' }],
     };
   }
 
@@ -432,7 +458,18 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
     return { ok: true };
   }
 
-  return { platform: nodePlatform, snapshot, perfSample, perfStatic, sensors, elevator, kill, icon: async () => null };
+  // Liste di IP come lists.info(): IPsum dalla copia inclusa, le altre «scaricate» un'ora prima, Feodo vuota.
+  function listsInfo() {
+    const hourAgo = now() - 3600_000;
+    return [
+      { name: 'feodo', updatedAt: null, count: 0, from: null },
+      { name: 'ipsum-5', updatedAt: Date.UTC(2026, 11, 28, 9, 30), count: 4120, from: 'bundled' },
+      { name: 'spamhaus-drop', updatedAt: hourAgo, count: 1380, from: 'download' },
+      { name: 'tor-exit', updatedAt: hourAgo, count: 1210, from: 'download' },
+    ];
+  }
+
+  return { platform: nodePlatform, snapshot, perfSample, perfStatic, sensors, elevator, kill, listsInfo, icon: async () => null };
 }
 
 module.exports = { createFake };

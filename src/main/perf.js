@@ -63,8 +63,9 @@ function createPerf({ si, now = Date.now }) {
     const netList = Array.isArray(val(net)) ? val(net) : [];
     const fsList = Array.isArray(val(fs)) ? val(fs) : [];
     const iov = val(io);
+    // si.time() è sincrona nelle versioni vecchie e restituisce una Promise in quelle nuove (6.x): vanno bene entrambe.
     let t = null;
-    try { t = si.time(); } catch { t = null; }
+    try { t = await si.time(); } catch { t = null; }
 
     const ifaces = netList.map((n) => ({ name: n.iface, rxSec: num(n.rx_sec), txSec: num(n.tx_sec) }));
     const devices = iov && Array.isArray(iov.disks) ? iov.disks : [];

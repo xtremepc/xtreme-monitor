@@ -40,6 +40,9 @@ describe('perf.sample', () => {
     expect(s.disks[0].writeSec).toBe(2048);
     expect(s.battery).toEqual({ percent: 80, charging: true, healthPct: 90, cycles: 120 });
     expect(s.uptime).toBe(1234);
+    // systeminformation 6: time() restituisce una Promise
+    const p2 = createPerf({ si: { ...fakeSi(), time: async () => ({ uptime: 99 }) } });
+    expect((await p2.sample()).uptime).toBe(99);
   });
 
   it('valori mancanti di si → null, non 0', async () => {

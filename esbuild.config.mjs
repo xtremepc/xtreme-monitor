@@ -9,6 +9,8 @@ await build({
   bundle: true,
   format: 'iife',
   platform: 'browser',
+  // LICENZA.txt e la licenza del carattere entrano nella pagina come testo (finestra Informazioni).
+  loader: { '.txt': 'text' },
 });
 
 // Il preload è in sandbox: può richiedere solo 'electron'.

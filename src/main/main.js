@@ -22,6 +22,7 @@ const { createStore } = require('./store');
 const { createElevator, acquireLock } = require('./elevate');
 const { createKiller, createKillHandler, isProtected, selfTree } = require('./kill');
 const { createFake } = require('./fake');
+const { createUpdater } = require('./updates');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -246,6 +247,9 @@ function startFake() {
     store,
     platform: fake.platform,
     elevatedFn: fake.elevator.isElevated,
+    // Dati finti: nessuna rete, quindi nessun controllo della versione.
+    updater: { check: async () => null },
+    listsInfo: fake.listsInfo,
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   const src = fakeSources(fake);
@@ -299,14 +303,23 @@ function start() {
       killer: { kill: (t, o) => { snap = null; return killer.kill(t, o); } },
       getListed: () => new Map([...prevListed, ...listed]),
     });
-    registerAppIpc({ procs, elevator, killHandler, store, resume });
+    const userAgent = `XtremeMonitor/${app.getVersion()}`;
     // Liste di IP malevoli: all'avvio e poi ogni 12 ore, in sottofondo .
     const lists = createLists({
       fetch: globalThis.fetch,
       dir: path.join(app.getPath('userData'), 'lists'),
       bundledDir: path.join(__dirname, '..', '..', 'data', 'lists'),
-      userAgent: `XtremeMonitor/${app.getVersion()}`,
+      userAgent,
     });
+    // Avviso di nuova versione: https://xtremepc.it/monitor/version.json, al massimo una volta al giorno.
+    const updater = createUpdater({
+      fetch: globalThis.fetch,
+      currentVersion: app.getVersion(),
+      getLastCheck: () => store.get().lastUpdateCheck,
+      setLastCheck: (v) => store.set({ lastUpdateCheck: v }),
+      headers: { 'User-Agent': userAgent },
+    });
+    registerAppIpc({ procs, elevator, killHandler, store, resume, updater, listsInfo: () => lists.info() });
     const refreshLists = () => { lists.refresh().catch(() => {}); };
     refreshLists();
     setInterval(refreshLists, REFRESH_MS).unref();

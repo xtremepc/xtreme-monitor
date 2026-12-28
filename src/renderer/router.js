@@ -42,5 +42,16 @@ export function createRouter({ el, views, ctx = {}, onChange = () => {} }) {
     return f && typeof f === 'object' ? f : null;
   }
 
-  return { show, update, filters, current: () => name };
+  // Ridisegna la vista attiva (es. dopo il cambio di lingua) tenendo i suoi filtri.
+  function remount() {
+    if (!name) return;
+    const cur = name;
+    const f = filters();
+    if (view) safe(() => view.unmount());
+    name = null;
+    view = null;
+    show(cur, f ? { filters: f } : {});
+  }
+
+  return { show, update, filters, remount, current: () => name };
 }

@@ -50,6 +50,27 @@ describe('dati finti (XM_FAKE_DATA)', () => {
     expect(mac.gpus.length).toBeGreaterThan(0);
   });
 
+  it('Prestazioni: ogni sezione ha dati (2 GPU su Windows, batteria sul Mac, ventole, salute dei dischi, liste)', () => {
+    const win = createFake({ platform: 'win' });
+    const ws = win.sensors();
+    expect(ws.gpus).toHaveLength(2);
+    expect(ws.gpus.map((g) => g.name)).toContain('NVIDIA GeForce RTX 4070');
+    expect(ws.fans.length).toBeGreaterThan(0);
+    expect(ws.disksHealth.some((d) => typeof d.healthPct === 'number')).toBe(true);
+    expect(ws.missing.some((m) => m.why === 'needs_pawnio')).toBe(true);
+    expect(win.perfStatic().gpusStatic).toHaveLength(2);
+    expect(win.perfSample().battery).toBeNull();
+    const mac = createFake({ platform: 'mac' });
+    const ms = mac.sensors();
+    expect(mac.perfSample().battery).toEqual(expect.objectContaining({ percent: expect.any(Number) }));
+    expect(ms.fans.length).toBeGreaterThan(0);
+    expect(ms.disksHealth.some((d) => typeof d.healthPct === 'number')).toBe(true);
+    expect(ms.missing).toContainEqual({ what: 'cpu.clocks', why: 'not_exposed' });
+    expect(new Set(ms.temps.map((x) => x.group)).size).toBeGreaterThanOrEqual(4);
+    const names = win.listsInfo().map((l) => l.name).sort();
+    expect(names).toEqual(['feodo', 'ipsum-5', 'spamhaus-drop', 'tor-exit']);
+  });
+
   it('deterministici e in lento movimento', () => {
     let t = 5_000_000;
     const a = createFake({ platform: 'win', now: () => t });

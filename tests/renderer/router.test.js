@@ -66,4 +66,16 @@ describe('router delle viste', () => {
     expect(a.mount).toHaveBeenCalledTimes(1);
     expect(a.setParams).toHaveBeenCalledWith({ pid: 3 });
   });
+
+  it('remount ridisegna la vista attiva con i suoi filtri (cambio di lingua)', () => {
+    const { document } = new JSDOM('<main></main>').window;
+    const a = { ...fakeView(), getFilters: () => ({ query: 'x' }) };
+    const r = createRouter({ el: document.querySelector('main'), views: { a }, ctx: {} });
+    r.show('a');
+    r.remount();
+    expect(a.unmount).toHaveBeenCalledTimes(1);
+    expect(a.mount).toHaveBeenCalledTimes(2);
+    expect(a.mount.mock.calls[1][1]).toMatchObject({ params: { filters: { query: 'x' } } });
+    expect(r.current()).toBe('a');
+  });
 });

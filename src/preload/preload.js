@@ -16,6 +16,13 @@ contextBridge.exposeInMainWorld('xm', {
     elevation: () => call('app:elevation'),
     pawnioPage: () => call('app:pawnioPage'),
   },
+  update: {
+    // Avviso di nuova versione: { available, version, url } oppure null.
+    check: () => call('update:check'),
+  },
+  lists: {
+    info: () => call('lists:info'),
+  },
   procs: {
     icon: (path) => call('procs:icon', path),
     // target: { pid, path, startTime } dall'ultimo elenco; opts: { force, admin }.

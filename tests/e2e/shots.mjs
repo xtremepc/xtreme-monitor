@@ -1,7 +1,8 @@
 // Immagini della Panoramica, dei Processi e delle Connessioni con i dati finti (XM_FAKE_DATA=1),
 // variante Mac e Windows. Nessuna chiusura vera: le finestre di conferma si annullano sempre.
 // Uso: npm run build && node tests/e2e/shots.mjs [cartella]   (predefinita: ./shots)
-// Opzioni da ambiente: XM_SHOTS_LANG=it|en (predefinita it). Serve per il confronto con
+// Opzioni da ambiente: XM_SHOTS_LANG=it|en (predefinita it); XM_SHOTS_PART=perf solo Prestazioni,
+// Impostazioni e informazioni, licenza (senza Panoramica, Processi e Connessioni). Serve per il confronto con
 // docs/grafica/panoramica.png e per le immagini del sito (Task 13).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +13,7 @@ import { _electron as electron } from '@playwright/test';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'shots'));
 const LANG = process.env.XM_SHOTS_LANG === 'en' ? 'en' : 'it';
+const ONLY_PERF = process.env.XM_SHOTS_PART === 'perf';
 fs.mkdirSync(OUT, { recursive: true });
 
 async function setSize(app, w, h) {
@@ -40,6 +42,66 @@ async function shoot(platform) {
       const v = await page.evaluate(() => document.getElementById('view').dataset.view);
       if (v !== name) throw new Error(`vista ${v} invece di ${name}`);
     };
+    const p = (name) => path.join(OUT, `${platform}-${name}.png`);
+    const size = () => page.evaluate(() => `${innerWidth}×${innerHeight}`);
+    const dialogOpen = () => page.waitForFunction(() => document.querySelector('dialog.dlg[open]'), null, { polling: 100 });
+    const dialogClosed = () => page.waitForFunction(() => !document.querySelector('dialog.dlg[open]'), null, { polling: 100 });
+    if (!ONLY_PERF) await mainShots();
+    await perfShots();
+
+    // ---- Prestazioni, impostazioni e informazioni, licenza ----
+    async function perfShots() {
+      await setSize(app, 1180, 760);
+      await page.click('[data-nav="performance"]');
+      await expectView('performance');
+      await page.waitForFunction(() => document.querySelectorAll('.pf-core').length > 0 && document.querySelector('.pf-group'), null, { polling: 250 });
+      // Qualche minuto di grafico sarebbe più bello, ma basta che la linea si veda (ONLY_PERF: 40 s).
+      await page.waitForTimeout(process.env.XM_SHOTS_FAST === '1' ? 6000 : 40000);
+      console.log(platform, 'prestazioni', await size());
+      await page.screenshot({ path: p('prestazioni') });
+      const scrollTo = async (sel) => {
+        await page.evaluate((s) => { const el = document.querySelector(s); el.scrollIntoView({ block: 'start' }); document.querySelector('.perf').scrollTop -= 12; }, sel);
+        await page.waitForTimeout(400);
+      };
+      await scrollTo('.pf-mem');
+      await page.screenshot({ path: p('prestazioni-gpu') });
+      await scrollTo('.pf-sensors');
+      await page.screenshot({ path: p('prestazioni-sensori') });
+      await setSize(app, 1000, 640);
+      await page.evaluate(() => { document.querySelector('.perf').scrollTop = 0; });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: p('prestazioni-1000') });
+      await setSize(app, 1180, 760);
+      await page.waitForTimeout(400);
+      // Impostazioni e informazioni
+      await page.click('#about');
+      await dialogOpen();
+      await page.waitForFunction(() => !/…/.test(document.querySelector('.ab-lists')?.textContent || '…'), null, { polling: 100 });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: p('impostazioni') });
+      await page.evaluate(() => { const b = document.querySelector('.dlg-about .dlg-body'); b.scrollTop = b.querySelector('.ab-tp').offsetTop - 8; });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: p('informazioni') });
+      await page.evaluate(() => { const b = document.querySelector('.dlg-about .dlg-body'); b.scrollTop = b.scrollHeight; });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: p('informazioni-liste') });
+      await page.evaluate(() => { document.querySelector('.dlg-about .dlg-body').scrollTop = 0; });
+      await page.click('.ab-btns .btn');
+      await page.waitForFunction(() => document.querySelector('dialog.dlg-license[open]'), null, { polling: 100 });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: p('licenza') });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('dialog.dlg-license[open]'), null, { polling: 100 });
+      // Lingua: inglese, la finestra si ridisegna; poi di nuovo come il sistema (preferenze temporanee).
+      await page.click('.ab-seg input[value="en"]', { force: true });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: p('impostazioni-en') });
+      await page.click('.ab-seg input[value="auto"]', { force: true });
+      await page.keyboard.press('Escape');
+      await dialogClosed();
+    }
+
+    async function mainShots() {
     // Dimensione della bozza (1000×620, qui il minimo consentito 1000×640) e quella predefinita.
     await setSize(app, 1000, 640);
     // Abbastanza campioni per il grafico CPU e almeno un giro di connessioni.
@@ -47,8 +109,6 @@ async function shoot(platform) {
     await page.waitForFunction(() => document.querySelector('.m-pt.lv-bad'), null, { polling: 250 });
     // Il grafico CPU mostra 60 s veri: si aspetta che sia pieno (XM_SHOTS_FAST=1 per non aspettare).
     await page.waitForTimeout(process.env.XM_SHOTS_FAST === '1' ? 4000 : 61000);
-    const p = (name) => path.join(OUT, `${platform}-${name}.png`);
-    const size = () => page.evaluate(() => `${innerWidth}×${innerHeight}`);
     console.log(platform, 'panoramica', await size());
     await expectView('overview');
     await page.screenshot({ path: p('panoramica-1000') });
@@ -71,8 +131,6 @@ async function shoot(platform) {
     await page.screenshot({ path: p('dettagli') });
     await page.click('.pd-close');
     // ---- Processi ----
-    const dialogOpen = () => page.waitForFunction(() => document.querySelector('dialog.dlg[open]'), null, { polling: 100 });
-    const dialogClosed = () => page.waitForFunction(() => !document.querySelector('dialog.dlg[open]'), null, { polling: 100 });
     const search = async (sel, text) => {
       await page.fill(sel, text);
       await page.waitForTimeout(150);
@@ -149,6 +207,7 @@ async function shoot(platform) {
     // Sblocca tutto → «Tutto sbloccato»
     await page.click('#unlock');
     await page.waitForFunction(() => document.querySelector('#unlocked:not([hidden])'), null, { polling: 100 });
+    }
     // La pagina non deve aver chiesto nulla alla rete (solo file locali).
     const external = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name).filter((u) => !u.startsWith('file:')));
     if (external.length) errors.push(`richieste esterne: ${external.join(', ')}`);
