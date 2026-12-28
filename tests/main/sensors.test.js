@@ -100,6 +100,18 @@ describe('sensors', () => {
     const first = spawn.calls[0].child;
     expect(await until(() => first.exitCode !== null || first.signalCode !== null)).toBe(true);
     expect(first.killed).toBe(true);
+    expect(first.signalCode).toBe('SIGKILL');
+  });
+
+  it('riga JSON spezzata in due pezzi → una sola istantanea', async () => {
+    const s = make({ spawn: fakeSpawn('split', { XM_FAKE_MS: '80' }) });
+    const updates = [];
+    s.onUpdate((snap) => updates.push(snap));
+    s.start();
+    expect(await until(() => updates.length >= 2)).toBe(true);
+    expect(updates[0].source).toBe('mac');
+    expect(updates[0].cpu.tempC).toBe(51.5);
+    expect(updates[0].gpus[0].name).toBe('GPU finta');
   });
 
   it('saluto lento entro il limite → nessun riavvio', async () => {

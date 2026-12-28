@@ -32,6 +32,7 @@ namespace XtremeMonitor.SensorHelper
     {
         private const string Version = "1.0.0";
         private static readonly object OutLock = new object();
+        private static Computer computer;
 
         private static int Main()
         {
@@ -40,11 +41,13 @@ namespace XtremeMonitor.SensorHelper
             var watcher = new Thread(() =>
             {
                 try { while (Console.In.ReadLine() != null) { } } catch { }
+                // Chiude LibreHardwareMonitor (rilascia driver e handle) prima di uscire.
+                try { computer?.Close(); } catch { }
                 Environment.Exit(0);
             }) { IsBackground = true };
             watcher.Start();
 
-            var computer = new Computer
+            computer = new Computer
             {
                 IsCpuEnabled = true,
                 IsGpuEnabled = true,
@@ -185,7 +188,9 @@ namespace XtremeMonitor.SensorHelper
             {
                 ISensor t = Find(h, SensorType.Temperature, "CPU Package", "Core (Tctl/Tdie)", "Core (Tctl)", "Core (Tdie)", "Core Max");
                 double? tv = t != null ? Val(t)
-                    : h.Sensors.Where(x => x.SensorType == SensorType.Temperature && Val(x).HasValue).Select(Val).Max();
+                    // "Distance to TjMax" non è una temperatura: esclusa
+                    : h.Sensors.Where(x => x.SensorType == SensorType.Temperature && Val(x).HasValue
+                        && x.Name.IndexOf("Distance", StringComparison.OrdinalIgnoreCase) < 0).Select(Val).Max();
                 if (tv.HasValue) cpuTemp = cpuTemp.HasValue ? Math.Max(cpuTemp.Value, tv.Value) : tv;
                 double? pv = Val(Find(h, SensorType.Power, "CPU Package", "Package"));
                 if (pv.HasValue) cpuPower = (cpuPower ?? 0) + pv.Value;

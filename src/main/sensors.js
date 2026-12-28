@@ -123,13 +123,13 @@ function createSensors({
       silenceTimer = null;
       if (child !== c) return;
       log(`sensori: nessuna riga per ${silenceMs} ms, riavvio`);
-      kill(c);
+      kill(c, 'SIGKILL'); // un programma bloccato può ignorare SIGTERM: niente orfani
       onExit(c);
     }, silenceMs);
   }
 
-  function kill(c) {
-    try { c.kill(); } catch { /* già chiuso */ }
+  function kill(c, signal) {
+    try { c.kill(signal); } catch { /* già chiuso */ }
   }
 
   function onLine(c, line) {

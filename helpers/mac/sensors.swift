@@ -439,8 +439,9 @@ Thread.detachNewThread {
 }
 
 emit(["hello": 1, "version": VERSION, "caps": sensors.caps])
-_ = sensors.ior.read() // primo campione di riferimento
+autoreleasepool { _ = sensors.ior.read() } // primo campione di riferimento
+// Il thread principale non ha run loop: senza autoreleasepool gli oggetti di JSONSerialization non verrebbero mai liberati.
 while true {
   Thread.sleep(forTimeInterval: INTERVAL)
-  emit(sensors.snapshot())
+  autoreleasepool { emit(sensors.snapshot()) }
 }

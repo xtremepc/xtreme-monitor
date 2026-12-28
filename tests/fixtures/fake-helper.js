@@ -1,5 +1,5 @@
 // Programma di supporto finto per i test di sensors.js.
-// Uso: node fake-helper.js <modalità>   modalità: ok | crash | hang | garbage | slow-hello
+// Uso: node fake-helper.js <modalità>   modalità: ok | crash | hang | garbage | split | slow-hello
 // Variabili: XM_FAKE_MS (intervallo righe, predefinito 50), XM_FAKE_DELAY (attesa del saluto in slow-hello, 300),
 // XM_FAKE_CAPS (capacità separate da virgola), XM_FAKE_CPU_TEMP (numero o "null"), XM_FAKE_SOURCE (mac|lhm).
 const mode = process.argv[2] || 'ok';
@@ -46,6 +46,16 @@ if (mode === 'ok') {
     out('[1,2,3]');
     out(snap());
   }, ms);
+} else if (mode === 'split') {
+  // Ogni riga di dati arriva in due pezzi separati da una pausa.
+  hello();
+  const tick = () => {
+    const line = `${JSON.stringify(snap())}\n`;
+    const cut = Math.floor(line.length / 2);
+    process.stdout.write(line.slice(0, cut));
+    setTimeout(() => { process.stdout.write(line.slice(cut)); setTimeout(tick, ms); }, ms);
+  };
+  tick();
 } else if (mode === 'slow-hello') {
   setTimeout(() => {
     hello();
