@@ -1,6 +1,7 @@
 const path = require('node:path');
 const { app, ipcMain, shell } = require('electron');
-const { createStore } = require('./store');
+const { createStore, VIEWS } = require('./store');
+const { PAWNIO_PAGE } = require('./elevate');
 const { run } = require('./run');
 
 // Lega ogni funzione al canale `xm:<nome>`.
@@ -19,25 +20,42 @@ function isHttps(url) {
 }
 
 // Windows: `net session` riesce (codice 0) solo con i privilegi di amministratore.
-// Mac: false finché non è attivo l'lsof privilegiato.
-async function isElevated() {
+// Mac: vero solo mentre il ciclo lsof di root (elevate.js) fornisce dati freschi.
+async function isElevated({ elevator = null } = {}) {
+  if (process.platform === 'darwin') return Boolean(elevator && elevator.status().elevated);
   if (process.platform !== 'win32') return false;
   const r = await run('net', ['session']);
   return r.ok && r.code === 0;
 }
 
-function registerAppIpc({ procs } = {}) {
-  const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
+// procs: elenco processi; elevator: «Sblocca tutto» (elevate.js); killHandler: chiusura già validata
+// (kill.js, createKillHandler); store: preferenze condivise con l'elevatore.
+function registerAppIpc({ procs, elevator = null, killHandler = null, store = null, resume = null } = {}) {
+  const prefs = store || createStore(path.join(app.getPath('userData'), 'prefs.json'));
   registerIpc({
-    'store:get': () => store.get(),
-    'store:set': (patch) => store.set(patch && typeof patch === 'object' ? patch : {}),
+    'store:get': () => prefs.get(),
+    'store:set': (patch) => prefs.set(patch && typeof patch === 'object' ? patch : {}),
     'app:info': async () => ({
       version: app.getVersion(),
       locale: app.getLocale(),
       platform: process.platform,
-      elevated: await isElevated(),
+      elevated: await isElevated({ elevator }),
+      // Sezione da riprendere dopo il riavvio come amministratore (una volta sola), o null.
+      resume,
     }),
     'procs:icon': (p) => (procs && typeof p === 'string' ? procs.icon(p) : null),
+    'procs:kill': (target, opts) => (killHandler ? killHandler(target, opts) : { ok: false, reason: 'failed' }),
+    'app:elevate': (opts) => {
+      if (!elevator) return { ok: false, reason: 'failed' };
+      const view = opts && typeof opts === 'object' && VIEWS.includes(opts.view) ? opts.view : undefined;
+      return elevator.elevate({ view });
+    },
+    'app:elevation': async () => ({
+      platform: process.platform,
+      elevated: await isElevated({ elevator }),
+      ...(elevator ? { active: elevator.status().active } : { active: false }),
+    }),
+    'app:pawnioPage': () => (elevator ? elevator.pawnio() : { installed: false, page: PAWNIO_PAGE }),
     openExternal: async (url) => {
       if (typeof url !== 'string' || !isHttps(url)) return false;
       await shell.openExternal(url);

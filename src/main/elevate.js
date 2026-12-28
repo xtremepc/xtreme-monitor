@@ -1,0 +1,194 @@
+// «Sblocca tutto».
+// Windows: riavvia l'intera app come amministratore (UAC) e riprende la sezione aperta.
+// Mac: una richiesta della password avvia, come root, un ciclo che ogni 3 s scrive l'elenco
+// completo delle connessioni (lsof) in una cartella di root; l'app resta senza privilegi e lo legge.
+const nodeFs = require('node:fs');
+const crypto = require('node:crypto');
+const { appleScriptString } = require('./kill');
+
+const PAWNIO_PAGE = 'https://pawnio.eu';
+const PAWNIO_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\PawnIO';
+const ELEVATED_ARG = '--xm-elevated';
+const FRESH_MS = 15_000;          // file lsof più vecchio di così: non più valido
+const PROMPT_TIMEOUT_MS = 300_000; // la richiesta di password o UAC aspetta l'utente
+const RESUME_MAX_MS = 120_000;     // la sezione si riprende solo subito dopo il riavvio
+const TOKEN_RE = /^[0-9a-f]{32}$/;
+const PS = ['-NoProfile', '-NonInteractive', '-EncodedCommand'];
+
+const isPosInt = (v) => Number.isInteger(v) && v > 0;
+
+// ---------- Windows ----------
+
+// Script fisso: il percorso dell'exe e gli argomenti arrivano come JSON in base64 (mai nel testo dello script).
+// Annullare l'UAC fa fallire Start-Process con un Win32Exception di codice 1223.
+function elevateScript(data) {
+  const b64 = Buffer.from(JSON.stringify(data), 'utf8').toString('base64');
+  return [
+    "$ErrorActionPreference='Stop'",
+    `$d = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')) | ConvertFrom-Json`,
+    'try { Start-Process -FilePath $d.exe -ArgumentList $d.args -Verb RunAs; Write-Output XM_OK; exit 0 } catch {'
+      + ' $e = $_.Exception; $c = $null;'
+      + ' while ($e) { if ($e -is [System.ComponentModel.Win32Exception]) { $c = $e.NativeErrorCode }; $e = $e.InnerException };'
+      + " if ($c -eq 1223) { Write-Output XM_CANCEL } else { Write-Output XM_FAIL }; exit 1 }",
+  ].join('; ');
+}
+
+const encodePs = (script) => Buffer.from(script, 'utf16le').toString('base64');
+
+// ---------- Mac ----------
+
+// Script di shell eseguito da root. Contiene solo valori validati: interi, il token esadecimale e percorsi fissi.
+// La cartella /private/var/tmp/xm-<uid> appartiene a root (0711): l'utente non può sostituire i file
+// con collegamenti. Se esiste già ma non è una cartella vera di root, si elimina e si ricrea (mkdir senza -p
+// fallisce se nel frattempo qualcuno ci mette un collegamento).
+function buildMacLoopShell({ uid, appPid, token }) {
+  if (!Number.isInteger(uid) || uid < 0) throw new Error('uid non valido');
+  if (!isPosInt(appPid)) throw new Error('pid non valido');
+  if (typeof token !== 'string' || !TOKEN_RE.test(token)) throw new Error('token non valido');
+  const dir = `/private/var/tmp/xm-${uid}`;
+  const tmp = `${dir}/${token}.tmp`;
+  const txt = `${dir}/${token}.txt`;
+  return [
+    `if [ -d ${dir} ] && [ ! -L ${dir} ] && [ "$(/usr/bin/stat -f %u ${dir})" = "0" ]; then :; else /bin/rm -rf ${dir} && /bin/mkdir -m 0711 ${dir} || exit 1; fi`,
+    `/usr/sbin/chown root:wheel ${dir}`,
+    `/bin/chmod 0711 ${dir}`,
+    `/bin/rm -f ${dir}/*.tmp ${dir}/*.txt`,
+    `(while kill -0 ${appPid} 2>/dev/null; do /usr/sbin/lsof -nP -i -F pcnPtT > ${tmp} 2>/dev/null; /bin/chmod 0644 ${tmp}; /bin/mv -f ${tmp} ${txt}; /bin/sleep 3; done; /bin/rm -f ${tmp} ${txt}) </dev/null >/dev/null 2>&1 & echo $!`,
+  ].join('; ');
+}
+
+function macLoopAppleScript(args) {
+  return `do shell script ${appleScriptString(buildMacLoopShell(args))} with administrator privileges`;
+}
+
+// ---------- Istanza unica ----------
+
+// La copia avviata da «Sblocca tutto» (--xm-elevated) aspetta fino a 5 s che la vecchia chiuda e liberi il blocco.
+async function acquireLock({ app, argv = process.argv, timeoutMs = 5000, stepMs = 250,
+  sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
+  if (app.requestSingleInstanceLock()) return true;
+  if (!argv.includes(ELEVATED_ARG)) return false;
+  for (let waited = 0; waited < timeoutMs; waited += stepMs) {
+    await sleep(stepMs);
+    if (app.requestSingleInstanceLock()) return true;
+  }
+  return false;
+}
+
+// ---------- Elevatore ----------
+
+function createElevator({
+  run, platform, app, store,
+  fs = nodeFs, now = Date.now, env = process.env, execPath = process.execPath,
+  uid = typeof process.getuid === 'function' ? process.getuid() : null,
+  appPid = process.pid,
+  randomHex = () => crypto.randomBytes(16).toString('hex'),
+  caps = () => null, // caps del programma dei sensori (null se non ha ancora risposto)
+}) {
+  // Mac: stato del ciclo privilegiato.
+  let macFile = null;
+  let loopPid = null;
+
+  async function elevateWin({ view } = {}) {
+    const exe = env.PORTABLE_EXECUTABLE_FILE || execPath;
+    const argList = app.isPackaged ? [ELEVATED_ARG] : [app.getAppPath(), ELEVATED_ARG];
+    // Start-Process unisce gli argomenti con spazi: ognuno va tra virgolette (un percorso Windows non ne contiene).
+    if (argList.some((a) => typeof a !== 'string' || a.includes('"')) || typeof exe !== 'string' || !exe) {
+      return { ok: false, reason: 'failed' };
+    }
+    const data = { exe, args: argList.map((a) => `"${a}"`).join(' ') };
+    const r = await run('powershell', [...PS, encodePs(elevateScript(data))], { timeout: PROMPT_TIMEOUT_MS });
+    const out = `${r.stdout || ''}\n${r.stderr || ''}`;
+    if (r.ok && /XM_OK/.test(out)) {
+      // Sezione aperta salvata prima di chiudere: la nuova copia la legge solo dopo aver preso il blocco.
+      const v = typeof view === 'string' ? view : store.get().lastView;
+      store.set({ lastView: v, resumeAfterElevate: { view: v, at: now() } });
+      app.quit();
+      return { ok: true };
+    }
+    if (/XM_CANCEL|1223|canceled by the user|cancelled by the user/i.test(out)) return { ok: false, reason: 'cancelled' };
+    return { ok: false, reason: 'failed' };
+  }
+
+  async function elevateMac() {
+    if (privilegedLsof() !== null) return { ok: true }; // già attivo
+    let token;
+    let script;
+    try {
+      token = randomHex();
+      script = macLoopAppleScript({ uid, appPid, token });
+    } catch {
+      return { ok: false, reason: 'failed' };
+    }
+    const r = await run('osascript', ['-e', script], { timeout: PROMPT_TIMEOUT_MS });
+    if (!r.ok) {
+      const text = `${r.stdout || ''}\n${r.stderr || ''}`;
+      return { ok: false, reason: /-128\b/.test(text) ? 'cancelled' : 'failed' };
+    }
+    macFile = `/private/var/tmp/xm-${uid}/${token}.txt`;
+    const n = Number(String(r.stdout || '').trim());
+    loopPid = isPosInt(n) ? n : null;
+    return { ok: true };
+  }
+
+  async function elevate(opts = {}) {
+    if (platform === 'win32') return elevateWin(opts);
+    if (platform === 'darwin') return elevateMac();
+    return { ok: false, reason: 'failed' };
+  }
+
+  // Testo dell'ultimo lsof di root, o null se manca, non è di root o è più vecchio di 15 s.
+  function privilegedLsof() {
+    if (platform !== 'darwin' || !macFile) return null;
+    try {
+      const st = fs.statSync(macFile);
+      if (!st.isFile() || st.uid !== 0) return null;
+      if (now() - st.mtimeMs > FRESH_MS) return null;
+      return fs.readFileSync(macFile, 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  // Stato per la pagina. Sul Mac «elevated» è vero solo mentre arrivano dati freschi dal ciclo di root.
+  function status() {
+    return {
+      platform,
+      active: macFile !== null,
+      loopPid,
+      elevated: platform === 'darwin' ? privilegedLsof() !== null : null,
+    };
+  }
+
+  async function pawnio() {
+    const page = PAWNIO_PAGE;
+    if (platform !== 'win32') return { installed: false, page };
+    let c = null;
+    try { c = caps(); } catch { c = null; }
+    if (Array.isArray(c)) return { installed: c.includes('pawnio'), page };
+    const r = await run('reg', ['query', PAWNIO_KEY]);
+    return { installed: Boolean(r && r.ok && r.code === 0), page };
+  }
+
+  // Dopo il riavvio come amministratore: restituisce una volta il segno lasciato da elevate() e lo cancella.
+  function consumeResume() {
+    const r = store.get().resumeAfterElevate;
+    if (!r) return null;
+    store.set({ resumeAfterElevate: null });
+    if (!Number.isFinite(r.at) || now() - r.at > RESUME_MAX_MS || now() < r.at - RESUME_MAX_MS) return null;
+    return r;
+  }
+
+  // Chiusura dell'app. Il ciclo di root non si ferma da qui: servirebbe un'altra richiesta della password.
+  // Si ferma da solo entro 3 s perché controlla `kill -0 <pid dell'app>` a ogni giro.
+  function stop() {
+    macFile = null;
+  }
+
+  return { elevate, privilegedLsof, status, pawnio, consumeResume, stop };
+}
+
+module.exports = {
+  createElevator, buildMacLoopShell, appleScriptString, macLoopAppleScript, acquireLock,
+  PAWNIO_PAGE, ELEVATED_ARG, FRESH_MS,
+};

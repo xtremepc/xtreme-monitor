@@ -1,5 +1,5 @@
 // Elenco dei processi (ProcInfo) con nomi comprensibili, icone e disco per processo.
-// conns, sign e protected sono segnaposto: li riempiono i task successivi (4, 7, 9).
+// conns, sign e protected sono segnaposto: li riempiono main.js (conteggio), enrich.js (firma) e main.js (protetti, kill.js).
 const fsp = require('node:fs/promises');
 const posix = require('node:path').posix;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -128,30 +128,49 @@ function createProcs({ si, run, platform, getFileIcon, now = Date.now, stat = (p
     return out;
   }
 
-  async function list() {
+  // Righe di systeminformation con il percorso vero (Mac) e l'ora di avvio: la base di list() e snapshot().
+  async function rawRows() {
     const res = await si.processes();
     const rows = (res && Array.isArray(res.list)) ? res.list : [];
     const macReal = platform === 'darwin' ? await macPaths(rows) : null;
-    if (platform === 'win32') {
-      await loadDescriptions(rows.map((p) => str(p.path)).filter(Boolean));
-      await loadDisk();
-    }
     return rows.map((p) => {
-      const path = macReal ? (macReal.get(p.pid) || str(p.path)) : str(p.path);
-      const rss = num(p.memRss);
       const started = Date.parse(String(p.started || '').replace(' ', 'T'));
-      const pid = num(p.pid);
       return {
-        pid,
+        row: p,
+        pid: num(p.pid),
         ppid: num(p.parentPid),
         name: String(p.name || ''),
+        path: macReal ? (macReal.get(p.pid) || str(p.path)) : str(p.path),
+        startTime: Number.isFinite(started) ? started : null,
+      };
+    });
+  }
+
+  // Lettura fresca e leggera (senza descrizioni né disco) per controllare un processo prima di chiuderlo:
+  // percorso e ora di avvio sono calcolati come in list(), quindi confrontabili.
+  async function snapshot() {
+    return (await rawRows()).map(({ pid, ppid, name, path, startTime }) => ({ pid, ppid, name, path, startTime }));
+  }
+
+  async function list() {
+    const base = await rawRows();
+    if (platform === 'win32') {
+      await loadDescriptions(base.map((b) => b.path).filter(Boolean));
+      await loadDisk();
+    }
+    return base.map(({ row: p, pid, ppid, name, path, startTime }) => {
+      const rss = num(p.memRss);
+      return {
+        pid,
+        ppid,
+        name,
         displayName: displayName({ name: p.name, path }, { descriptions, platform }),
         path,
         user: str(p.user),
         cpu: num(p.cpu) ?? 0,
         memBytes: rss === null ? 0 : rss * 1024, // si dà memRss in KB
         diskSec: platform === 'win32' && disk.has(pid) ? disk.get(pid) : null,
-        startTime: Number.isFinite(started) ? started : null,
+        startTime,
         company: platform === 'win32' && path ? (companies[path] ?? null) : null,
         conns: 0,
         sign: null,
@@ -174,7 +193,7 @@ function createProcs({ si, run, platform, getFileIcon, now = Date.now, stat = (p
     return url;
   }
 
-  return { list, icon };
+  return { list, snapshot, icon };
 }
 
 module.exports = { createProcs, displayName };

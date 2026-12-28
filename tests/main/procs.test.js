@@ -132,6 +132,18 @@ describe('procs.list: Windows, CompanyName e UTF-8', () => {
   });
 });
 
+describe('procs.snapshot', () => {
+  it('lettura leggera con percorso e ora di avvio uguali a list(), senza PowerShell', async () => {
+    const calls = [];
+    const procs = createProcs({ si: fakeSi([proc()]), run: fakeRun(calls), platform: 'win32', getFileIcon: async () => null });
+    const snap = await procs.snapshot();
+    expect(calls).toHaveLength(0);
+    const [full] = await procs.list();
+    expect(snap).toEqual([{ pid: 10, ppid: 1, name: 'chrome.exe', path: CHROME, startTime: full.startTime }]);
+    expect(full.path).toBe(CHROME);
+  });
+});
+
 describe('procs.icon', () => {
   it('data URL in cache, null su errore o percorso nullo', async () => {
     let n = 0;

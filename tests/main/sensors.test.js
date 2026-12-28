@@ -114,6 +114,14 @@ describe('sensors', () => {
     expect(updates[0].gpus[0].name).toBe('GPU finta');
   });
 
+  it('caps: null prima del saluto, poi l\'elenco dichiarato', async () => {
+    const s = make({ spawn: fakeSpawn('ok') });
+    expect(s.caps()).toBe(null);
+    s.start();
+    expect(await until(() => s.caps() !== null)).toBe(true);
+    expect(Array.isArray(s.caps())).toBe(true);
+  });
+
   it('saluto lento entro il limite → nessun riavvio', async () => {
     const spawn = fakeSpawn('slow-hello', { XM_FAKE_DELAY: '300' });
     const s = make({ spawn, silenceMs: 1000 });

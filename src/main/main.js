@@ -18,6 +18,9 @@ const { createLists, REFRESH_MS } = require('./lists');
 const { createIpInfo } = require('./ipinfo');
 const { createSignature } = require('./signature');
 const { createEnricher } = require('./enrich');
+const { createStore } = require('./store');
+const { createElevator, acquireLock } = require('./elevate');
+const { createKiller, createKillHandler, isProtected, selfTree } = require('./kill');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -28,11 +31,12 @@ app.setPath('userData', resolveDataDir({
 }));
 
 // Una sola copia dell'app per cartella dati: la seconda riporta in primo piano la prima.
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  start();
-}
+// La copia avviata da «Sblocca tutto» su Windows (--xm-elevated) parte mentre la vecchia sta ancora
+// chiudendo: aspetta fino a 5 s che il blocco si liberi invece di uscire subito (vedi elevate.js).
+acquireLock({ app }).then((ok) => {
+  if (ok) start();
+  else app.quit();
+});
 
 const INDEX_HTML = path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html');
 
@@ -84,7 +88,8 @@ function isBlockedShortcut(input) {
 }
 
 // Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
-function attachScheduler(win, procs, conns, enricher, sensors) {
+// hooks.onProcs(list): riceve l'elenco appena inviato alla pagina (per la chiusura dei processi).
+function attachScheduler(win, procs, conns, enricher, sensors, hooks) {
   const perf = createPerf({ si });
   // Ultimo conteggio connessioni per pid (dal task conns), applicato ai processi prima dell'invio.
   let connCounts = new Map();
@@ -100,8 +105,13 @@ function attachScheduler(win, procs, conns, enricher, sensors) {
         hiddenEveryMs: null,
         channel: 'xm:procs',
         run: async () => {
-          const list = (await procs.list()).map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0 }));
+          const raw = await procs.list();
+          // Protetti: processi vitali, l'app stessa e i suoi figli (kill.js).
+          const self = selfTree(raw, process.pid);
+          const list = raw.map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0,
+            protected: isProtected(p, process.platform, { selfPids: self }) }));
           const out = enricher.onProcs(list); // firma (dalla cache) e rischio
+          hooks.onProcs(out);
           send('xm:alerts', enricher.alerts());
           return out;
         },
@@ -135,7 +145,7 @@ function attachScheduler(win, procs, conns, enricher, sensors) {
   scheduler.start();
 }
 
-function createWindow(procs, conns, enricher, sensors) {
+function createWindow(procs, conns, enricher, sensors, hooks) {
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -163,13 +173,13 @@ function createWindow(procs, conns, enricher, sensors) {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
-  attachScheduler(win, procs, conns, enricher, sensors);
+  attachScheduler(win, procs, conns, enricher, sensors, hooks);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
 }
 
 // Avvia il programma di supporto dei sensori. XM_LOG_SENSORS=1 scrive nel terminale cosa arriva.
-function startSensors() {
+function startSensors(elevator) {
   const verbose = process.env.XM_LOG_SENSORS === '1';
   const log = verbose ? (m) => console.log(`[xm] ${m}`) : () => {};
   const sensors = createSensors({
@@ -189,7 +199,7 @@ function startSensors() {
   }
   sensors.start();
   // Privilegi (Windows: `net session`) in sottofondo, per non ritardare la finestra.
-  isElevated().then((v) => sensors.setElevated(v)).catch(() => {});
+  isElevated({ elevator }).then((v) => sensors.setElevated(v)).catch(() => {});
   app.on('will-quit', () => sensors.stop());
   return sensors;
 }
@@ -206,9 +216,36 @@ function start() {
   app.whenReady().then(() => {
     setupMenu();
     const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o) });
-    // Sorgente privilegiata (lsof come amministratore): la fornirà il Task 9.
-    const conns = createConns({ run, platform: process.platform, privilegedSource: () => null });
-    registerAppIpc({ procs });
+    const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
+    let sensors = null;
+    // «Sblocca tutto»: Windows riavvia l'app come amministratore, Mac avvia il ciclo lsof di root.
+    const elevator = createElevator({ run, platform: process.platform, app, store,
+      caps: () => (sensors ? sensors.caps() : null) });
+    const resume = elevator.consumeResume();
+    app.on('before-quit', () => elevator.stop());
+    // Connessioni: sul Mac, con «Sblocca tutto» attivo, l'elenco completo scritto da root (null se vecchio).
+    const conns = createConns({ run, platform: process.platform, privilegedSource: () => elevator.privilegedLsof() });
+    // Chiusura dei processi: lettura fresca prima di ogni chiusura (azzerata a ogni richiesta), poi
+    // la catena dei genitori dalla stessa lettura. La pagina chiude solo pid dell'ultimo elenco inviato.
+    let snap = null;
+    const getProc = async (pid) => {
+      if (!snap) snap = new Map((await procs.snapshot()).map((p) => [p.pid, p]));
+      return snap.get(pid) || null;
+    };
+    const killer = createKiller({ run, platform: process.platform, getProc, selfPid: process.pid });
+    // Ultimi due elenchi inviati: la pagina può avere ancora quello precedente. Un processo uscito nel frattempo
+    // arriva così al controllo fresco e risponde «gone»; uno con lo stesso pid ma diverso prende l'elenco nuovo.
+    let prevListed = new Map();
+    let listed = new Map();
+    const hooks = { onProcs: (list) => {
+      prevListed = listed;
+      listed = new Map(list.map((p) => [p.pid, { path: p.path, startTime: p.startTime }]));
+    } };
+    const killHandler = createKillHandler({
+      killer: { kill: (t, o) => { snap = null; return killer.kill(t, o); } },
+      getListed: () => new Map([...prevListed, ...listed]),
+    });
+    registerAppIpc({ procs, elevator, killHandler, store, resume });
     // Liste di IP malevoli: all'avvio e poi ogni 12 ore, in sottofondo .
     const lists = createLists({
       fetch: globalThis.fetch,
@@ -241,10 +278,10 @@ function start() {
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     // Sensori dal programma di supporto, avviato una volta per tutta la vita dell'app.
-    const sensors = startSensors();
-    createWindow(procs, conns, enricher, sensors);
+    sensors = startSensors(elevator);
+    createWindow(procs, conns, enricher, sensors, hooks);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns, enricher, sensors);
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns, enricher, sensors, hooks);
     });
   });
 

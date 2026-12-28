@@ -86,6 +86,7 @@ function createSensors({
   let running = false;
   let unavailable = false;
   let caps = [];
+  let hello = false; // caps note solo dopo il saluto del programma
   let snap = null; // ultimo SensorSnap valido (senza missing)
   let buf = '';
   let silenceTimer = null;
@@ -139,6 +140,7 @@ function createSensors({
     armSilence(c);
     if (isObj(o) && o.hello === 1) {
       caps = arr(o.caps).filter((x) => typeof x === 'string');
+      hello = true;
       log(`sensori: programma ${str(o.version) || '?'} caps=${caps.join(',')}`);
       return;
     }
@@ -210,6 +212,8 @@ function createSensors({
       }
     },
     latest,
+    // Capacità dichiarate dal programma nel saluto (es. 'pawnio'), o null se non ha ancora salutato.
+    caps: () => (hello ? [...caps] : null),
     // Privilegi noti dopo l'avvio (il controllo su Windows è asincrono).
     setElevated(v) { elevated = Boolean(v); },
     onUpdate(cb) {

@@ -13,7 +13,7 @@ function countByPid(conns) {
 
 // Windows: netstat -ano. Mac: lsof -nP -i -F pcnPtT.
 // privilegedSource() restituisce il testo dell'ultimo lsof eseguito con privilegi, oppure null.
-// La freschezza (meno di 6 s) la verifica chi fornisce la sorgente (Task 9): qui un testo non nullo si usa così com'è.
+// La freschezza (meno di 15 s) la verifica chi fornisce la sorgente (elevate.js): qui un testo non nullo si usa così com'è.
 function createConns({ run, platform, privilegedSource = () => null }) {
   async function list() {
     if (platform === 'win32') {

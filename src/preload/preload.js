@@ -11,9 +11,15 @@ contextBridge.exposeInMainWorld('xm', {
   },
   app: {
     info: () => call('app:info'),
+    // «Sblocca tutto»: opts.view = sezione da riprendere dopo il riavvio (Windows).
+    elevate: (opts) => call('app:elevate', opts),
+    elevation: () => call('app:elevation'),
+    pawnioPage: () => call('app:pawnioPage'),
   },
   procs: {
     icon: (path) => call('procs:icon', path),
+    // target: { pid, path, startTime } dall'ultimo elenco; opts: { force, admin }.
+    kill: (target, opts) => call('procs:kill', target, opts),
   },
   openExternal: (url) => call('openExternal', url),
   // Eventi dal processo principale; restituisce la funzione per annullare l'iscrizione.
