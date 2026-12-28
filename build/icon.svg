@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Icona di Xtreme Monitor: stessa famiglia di Xtreme Radio (corpo in alluminio, schermo scuro, spia),
+       con il grafico dell'attività e il punto rosso del logo (#C1272D) sul valore attuale. -->
+  <defs>
+    <linearGradient id="alu" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E9EBED"/>
+      <stop offset="0.55" stop-color="#D7DADD"/>
+      <stop offset="1" stop-color="#C3C7CB"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2C2F"/>
+      <stop offset="1" stop-color="#151618"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9DA2A8"/>
+      <stop offset="1" stop-color="#F4F5F6"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="screen">
+      <rect x="184" y="316" width="656" height="464" rx="66"/>
+    </clipPath>
+  </defs>
+
+  <!-- Corpo in alluminio -->
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#alu)" filter="url(#shadow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="182.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="3"/>
+
+  <!-- Schermo -->
+  <rect x="172" y="304" width="680" height="488" rx="76" fill="url(#rim)"/>
+  <rect x="184" y="316" width="656" height="464" rx="66" fill="url(#glass)"/>
+
+  <g clip-path="url(#screen)">
+    <!-- Griglia leggera, come nei grafici delle prestazioni -->
+    <g stroke="#D7DADD" stroke-opacity="0.1" stroke-width="6">
+      <line x1="184" y1="432" x2="840" y2="432"/>
+      <line x1="184" y1="548" x2="840" y2="548"/>
+      <line x1="184" y1="664" x2="840" y2="664"/>
+      <line x1="348" y1="316" x2="348" y2="780"/>
+      <line x1="512" y1="316" x2="512" y2="780"/>
+      <line x1="676" y1="316" x2="676" y2="780"/>
+    </g>
+    <!-- Linea dell'attività -->
+    <path d="M236 640 L300 640 L346 596 L392 628 L446 470 L500 690 L552 560 L606 604 L660 520 L720 540 L758 452"
+          fill="none" stroke="#D7DADD" stroke-opacity="0.92" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Punto rosso sul valore attuale -->
+  <circle cx="758" cy="452" r="50" fill="#C1272D" fill-opacity="0.55" filter="url(#glow)"/>
+  <circle cx="758" cy="452" r="34" fill="#C1272D"/>
+  <circle cx="748" cy="442" r="10" fill="#FFFFFF" fill-opacity="0.35"/>
+
+  <!-- Spia e targhetta -->
+  <circle cx="236" cy="208" r="26" fill="#C1272D"/>
+  <rect x="300" y="192" width="220" height="32" rx="16" fill="#1C1D1F" fill-opacity="0.72"/>
+</svg>

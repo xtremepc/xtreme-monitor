@@ -30,4 +30,10 @@ function resolveDataDir({
   return canWrite(dir) ? dir : defaultUserData;
 }
 
-module.exports = { resolveDataDir, isWritable, DATA_DIR_NAME };
+// Dati inclusi (archivi DB-IP, liste, centri dei paesi): nel pacchetto stanno fuori da app.asar, in
+// `resourcesPath/data` (extraResources di electron-builder.yml); in sviluppo in `data/` del progetto.
+function resolveBundledData({ isPackaged, resourcesPath, appRoot }) {
+  return isPackaged ? path.join(resourcesPath, 'data') : path.join(appRoot, 'data');
+}
+
+module.exports = { resolveDataDir, resolveBundledData, isWritable, DATA_DIR_NAME };

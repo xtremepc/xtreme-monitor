@@ -26,3 +26,13 @@ test('XM_USER_DATA (test): vince su tutto', () => {
   expect(resolveDataDir({ platform: 'darwin', isPackaged: false, env: { XM_USER_DATA: '/tmp/xr' }, execPath: '/x',
     defaultUserData: '/d', isWritable: () => true })).toBe('/tmp/xr');
 });
+
+test('dati inclusi: nel pacchetto in Resources/data, in sviluppo in data/ del progetto', async () => {
+  const { resolveBundledData } = await import('../../src/main/paths.js');
+  const path = await import('node:path');
+  // path.join del sistema che esegue il test (anche su Windows in Actions).
+  const res = path.join('A', 'Xtreme Monitor.app', 'Contents', 'Resources');
+  expect(resolveBundledData({ isPackaged: true, resourcesPath: res, appRoot: path.join('x', 'app.asar') }))
+    .toBe(path.join(res, 'data'));
+  expect(resolveBundledData({ isPackaged: false, resourcesPath: res, appRoot: 'progetto' })).toBe(path.join('progetto', 'data'));
+});

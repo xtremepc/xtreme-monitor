@@ -8,3 +8,5 @@ helpers/bin/
 helpers/win/SensorHelper/bin/
 helpers/win/SensorHelper/obj/
 shots/
+test-results/
+playwright-report/

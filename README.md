@@ -1,11 +1,69 @@
 # Xtreme Monitor
 
+Xtreme Monitor è un monitor di sistema per Windows e Mac, nello stile di Gestione attività, pensato per capire
+a colpo d'occhio cosa fa il computer e con chi si collega.
+
+- **Panoramica:** CPU con grafico, memoria, temperatura della CPU, rete (e GPU se dedicata), la mappa del mondo
+  con i paesi a cui il PC è collegato e gli avvisi più importanti.
+- **Processi:** nomi comprensibili e icone, uso di CPU e memoria, connessioni, firma del programma e livello di
+  rischio (normale, da controllare, sospetto) con il motivo; chiusura di un processo sempre con conferma.
+- **Connessioni:** indirizzo, paese e proprietario di ogni IP (archivi DB-IP inclusi, nessuna richiesta esterna),
+  confronto con liste pubbliche di IP malevoli fatto solo sul computer.
+- **Prestazioni:** grafici di CPU per core, memoria, dischi, rete, GPU e sensori (temperature e ventole).
+- **Sblocca tutto:** su Windows riavvia l'app come amministratore, sul Mac chiede la password una volta per
+  vedere anche i processi e le connessioni di sistema.
+
+Nessuna telemetria. L'app si collega solo alle fonti delle liste di IP, a `https://xtremepc.it/monitor/version.json`
+per l'avviso di nuova versione e alla risoluzione DNS inversa del sistema. Italiano e inglese.
+Pagina del prodotto: <https://xtremepc.it/download#xtreme-monitor>.
+
+### Windows: temperatura della CPU e PawnIO
+
+Su Windows la temperatura della CPU richiede il driver **PawnIO**, che non è incluso e va installato a parte dal
+sito ufficiale: <https://pawnio.eu>. Senza PawnIO tutto il resto funziona (GPU, dischi, batteria e il resto) e la
+temperatura della CPU risulta «non disponibile: serve PawnIO», con un pulsante che apre la pagina.
+Xtreme Monitor **non usa mai WinRing0** (segnalato da Windows Defender come driver vulnerabile).
+
+I pacchetti non sono firmati: su Windows SmartScreen chiede «Ulteriori informazioni → Esegui comunque»;
+sul Mac l'app ha una firma ad hoc e al primo avvio va sbloccata da Impostazioni di Sistema → Privacy e sicurezza.
+
+## Costruire l'app
+
+Servono Node.js 22; sul Mac gli strumenti di Xcode (`swiftc`, `lipo`); su Windows l'SDK .NET 8.
+
+```sh
+npm ci
+npm run fetch-geo      # archivi DB-IP Lite in data/geo (mese corrente, o il precedente a inizio mese)
+npm run fetch-lists    # copia inclusa delle liste di IP in data/lists
+npm run build-helpers  # programma dei sensori in helpers/bin (Mac: swiftc + lipo; Windows: dotnet publish)
+npm run dist           # pacchetti della piattaforma corrente in release/
+```
+
+`npm run dist` esegue da solo i tre passi precedenti (`predist`) e poi `dist:mac` o `dist:win`. Prima di
+costruire, `scripts/check-dist.mjs` ferma la build se mancano gli archivi, le liste o il programma dei sensori.
+
+- **Mac** (`npm run dist:mac`): `Xtreme-Monitor-<versione>-mac-universal.dmg`, più `-mac-arm64.dmg` e `-mac-x64.dmg`.
+  Nella finestra del .dmg ci sono l'app, il collegamento ad Applicazioni e `LICENZA.txt`.
+- **Windows** (`npm run dist:win`, solo su Windows): `Xtreme-Monitor-<versione>-win-x64.zip` e
+  `-win-x64-portable.exe`, con `LICENZA.txt` e `THIRD-PARTY-NOTICES.txt` accanto all'exe.
+- **GitHub Actions** (`.github/workflows/build.yml`): con un tag `v*` o a mano costruisce i pacchetti Windows
+  (con test e test di fumo) e i .dmg del Mac.
+
+Altri comandi: `npm start` (avvio in sviluppo), `npm test` (test unitari), `npm run test:e2e` (test di fumo
+con dati finti: `XM_FAKE_DATA=1`, valido solo con l'app non impacchettata), `npm run icon` (rigenera
+`build/icon.png` da `build/icon.svg`).
+
 ## Dati di terze parti
 
 - **Posizione e proprietario degli IP:** IP Geolocation by DB-IP. Archivi «IP to Country Lite» e «IP to ASN Lite»
   di [DB-IP](https://db-ip.com), licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Si scaricano con `npm run fetch-geo` in `data/geo/` (non versionata); `npm run check-geo` fallisce se mancano
-  (lo eseguono i comandi `dist:mac` e `dist:win` prima di costruire).
+  (prima di `dist:mac` e `dist:win` lo stesso controllo lo fa `scripts/check-dist.mjs`).
+- **Note di terze parti:** `THIRD-PARTY-NOTICES.txt` (in ogni pacchetto) elenca licenze e attribuzioni: Electron,
+  systeminformation, mmdb-lib (MIT), DB-IP (CC BY 4.0), Natural Earth / world-atlas, IPsum (Unlicense), carattere
+  Archivo (OFL). Su Windows accanto al programma dei sensori ci sono le licenze di LibreHardwareMonitorLib
+  (MPL-2.0) e HidSharp (Apache-2.0), da `helpers/win/licenses/`. Le licenze di Chromium sono in
+  `LICENSES.chromium.html`, incluso da Electron.
 - **Centri dei paesi (`data/centroids.json`):** generati una volta con `node scripts/gen-centroids.mjs`.
   Confini: [world-atlas](https://github.com/topojson/world-atlas) `countries-10m` (Natural Earth, pubblico dominio),
   centroide del poligono più grande di ogni paese (`d3-geo`). Codici ISO 3166: tabella di

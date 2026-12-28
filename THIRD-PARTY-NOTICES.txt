@@ -1,0 +1,264 @@
+Xtreme Monitor - note di terze parti / third-party notices
+Copyright © 2026 Xtreme Pc s.a.s. di Ferrero Carlo & C.
+
+Xtreme Monitor include o usa i componenti e i dati elencati qui sotto, ciascuno con la sua licenza.
+Xtreme Monitor includes or uses the components and data listed below, each under its own licence.
+
+Indice / Contents
+  1. Electron (MIT) - include Chromium e Node.js: vedi LICENSES.chromium.html accanto all'app
+  2. systeminformation (MIT)
+  3. mmdb-lib (MIT)
+  4. DB-IP Lite: IP to Country Lite, IP to ASN Lite (CC BY 4.0)
+  5. Natural Earth (pubblico dominio) tramite world-atlas (ISC)
+  6. Codici ISO 3166 di lukes/ISO-3166-countries-with-regional-codes (CC BY-SA 4.0)
+  7. IPsum di stamparm (Unlicense)
+  8. Carattere Archivo (SIL Open Font License 1.1)
+  9. Solo Windows: LibreHardwareMonitorLib e dipendenze (MPL-2.0, Apache-2.0, MIT)
+
+
+==============================================================================
+1. Electron 45.8.2
+https://github.com/electron/electron - licenza MIT
+
+Electron contiene Chromium, Node.js e altri componenti: le loro licenze sono nel file
+LICENSES.chromium.html distribuito con l'app (Mac: Xtreme Monitor.app/Contents/Resources/;
+Windows: accanto a Xtreme Monitor.exe).
+
+Copyright (c) Electron contributors
+Copyright (c) 2013-2020 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+2. systeminformation 6.6.0
+https://github.com/sebhildebrandt/systeminformation - licenza MIT
+
+The MIT License (MIT)
+
+Copyright (c) 2014-2026 Sebastian Hildebrandt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+3. mmdb-lib 3.0.5
+https://github.com/runk/mmdb-lib - licenza MIT
+
+The MIT License (MIT)
+
+Copyright (c) 2026 Dmitry Shirokov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+4. DB-IP Lite - IP to Country Lite e IP to ASN Lite
+
+IP Geolocation by DB-IP (https://db-ip.com)
+
+Gli archivi «IP to Country Lite» e «IP to ASN Lite» di DB-IP sono distribuiti con licenza
+Creative Commons Attribution 4.0 International (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+Sono inclusi senza modifiche (Resources/data/geo). Servono a mostrare, solo sul computer,
+paese e proprietario degli indirizzi IP delle connessioni.
+
+==============================================================================
+5. Natural Earth tramite world-atlas 2.0.2
+
+Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
+I dati di Natural Earth sono di pubblico dominio (https://www.naturalearthdata.com/about/terms-of-use/).
+I puntini della mappa (world-dots.json) e i centri dei paesi (centroids.json) sono ricavati dai
+confini «countries-10m» del pacchetto world-atlas (https://github.com/topojson/world-atlas),
+licenza ISC:
+
+Copyright 2013-2019 Michael Bostock
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+==============================================================================
+6. Codici ISO 3166
+
+Tabella dei codici dei paesi di lukes/ISO-3166-countries-with-regional-codes
+(https://github.com/lukes/ISO-3166-countries-with-regional-codes), licenza Creative Commons
+Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Usata per
+abbinare i codici ISO ai confini in centroids.json.
+
+==============================================================================
+7. IPsum (livello 5)
+
+https://github.com/stamparm/ipsum - copia inclusa in Resources/data/lists/ipsum-5.txt e
+aggiornata dall'app. Licenza Unlicense (pubblico dominio): https://unlicense.org/
+
+Le altre liste di IP (abuse.ch Feodo Tracker, lista DROP, nodi di uscita Tor) non sono incluse:
+l'app le scarica dalle fonti ufficiali e le confronta solo sul computer.
+
+==============================================================================
+8. Carattere Archivo
+
+https://github.com/Omnibus-Type/Archivo - SIL Open Font License 1.1
+
+Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
+
+==============================================================================
+9. Solo Windows - programma di supporto dei sensori (resources/helpers)
+
+xm-sensors.exe usa queste librerie, incluse come DLL accanto al programma:
+  - LibreHardwareMonitorLib 0.9.6 - https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+    Mozilla Public License 2.0, testo in resources/helpers/LICENSE-LibreHardwareMonitorLib.txt.
+    Codice sorgente: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+  - DiskInfoToolkit 1.1.2, RAMSPDToolkit-NDD 1.4.2, BlackSharp.Core 1.0.7 - Mozilla Public
+    License 2.0 (stesso testo); sorgenti indicati nelle pagine NuGet dei pacchetti.
+  - HidSharp 2.6.4 - Apache License 2.0, testo in resources/helpers/LICENSE-HidSharp.txt.
+  - System.Buffers, System.CodeDom, System.Management, System.Memory, System.Numerics.Vectors,
+    System.Runtime.CompilerServices.Unsafe, System.Security.AccessControl,
+    System.Security.Principal.Windows, System.Threading.AccessControl - Microsoft, licenza MIT
+    (https://github.com/dotnet/runtime/blob/main/LICENSE.TXT).
+Nessun driver WinRing0 è incluso. La temperatura della CPU usa PawnIO (https://pawnio.eu),
+che non è incluso e va installato a parte.

@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const dns = require('node:dns');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, nativeImage, session, shell } = require('electron');
-const { resolveDataDir } = require('./paths');
+const { resolveDataDir, resolveBundledData } = require('./paths');
 
 const si = require('systeminformation');
 const { Reader } = require('mmdb-lib');
@@ -42,6 +42,10 @@ acquireLock({ app }).then((ok) => {
 });
 
 const INDEX_HTML = path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html');
+// Dati inclusi: nel pacchetto in Resources/data (fuori da app.asar), in sviluppo in data/.
+const BUNDLED_DATA = resolveBundledData({
+  isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: path.join(__dirname, '..', '..'),
+});
 
 // Menu dell'app: su Windows nessuno (niente File/Modifica/Visualizza né link a electronjs.org);
 // su Mac il minimo: app, Modifica (per la ricerca) e Finestra. Niente ricarica né strumenti di sviluppo.
@@ -309,7 +313,7 @@ function start() {
     const lists = createLists({
       fetch: globalThis.fetch,
       dir: path.join(app.getPath('userData'), 'lists'),
-      bundledDir: path.join(__dirname, '..', '..', 'data', 'lists'),
+      bundledDir: path.join(BUNDLED_DATA, 'lists'),
       userAgent,
     });
     // Avviso di nuova versione: https://xtremepc.it/monitor/version.json, al massimo una volta al giorno.
@@ -328,7 +332,7 @@ function start() {
     setInterval(refreshLists, REFRESH_MS).unref();
     // Posizione e proprietario degli IP, offline: i file DB-IP si leggono una volta all'avvio.
     // Se mancano, ipinfo risponde comunque (con valori null).
-    const dataDir = path.join(__dirname, '..', '..', 'data');
+    const dataDir = BUNDLED_DATA;
     const openDb = (file) => {
       try { return new Reader(fs.readFileSync(path.join(dataDir, 'geo', file))); } catch { return null; }
     };

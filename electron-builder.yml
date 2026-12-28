@@ -1,0 +1,104 @@
+appId: it.xtremepc.monitor
+productName: Xtreme Monitor
+copyright: Copyright © 2026 Xtreme Pc s.a.s. di Ferrero Carlo & C.
+
+directories:
+  output: release
+  buildResources: build
+
+# main resta CommonJS (src/main), preload e pagina sono in dist/ (la pagina contiene già centri dei paesi
+# e puntini della mappa, inclusi da esbuild). Niente test, script, programmi di supporto o documenti in app.asar.
+files:
+  - dist/**
+  - src/main/**
+  - package.json
+
+# Dati inclusi, fuori da app.asar: il main li legge da process.resourcesPath/data (src/main/paths.js).
+# Prima della build `npm run predist:mac|win` (scripts/check-dist.mjs) ferma tutto se mancano.
+extraResources:
+  - from: data/geo
+    to: data/geo
+    filter: ['*.mmdb']
+  - from: data/lists
+    to: data/lists
+    filter: ['*.txt', 'meta.json']
+  - from: data/centroids.json
+    to: data/centroids.json
+  - from: data/world-dots.json
+    to: data/world-dots.json
+
+mac:
+  target:
+    - target: dmg
+      # universal = un solo .dmg per Apple Silicon e Intel (è quello della pagina Download del sito)
+      arch: [arm64, x64, universal]
+  category: public.app-category.utilities
+  icon: build/icon.png
+  # Nessun certificato: firma ad hoc ("-"), che copre anche il programma di supporto in Resources/helpers.
+  # Senza firma (null) il pacchetto non supera codesign --verify e macOS lo dichiara "danneggiato".
+  identity: "-"
+  hardenedRuntime: false
+  # xm-sensors è già universale (lipo in build-helpers) e identico nelle build arm64 e x64. Per l'unione
+  # @electron/universal un Mach-O uguale nelle due build è un errore se non è coperto da questa regola
+  # (la 2.0.3 salta prima i file già universali, ma la regola resta per non dipendere da quel dettaglio).
+  x64ArchFiles: Contents/Resources/helpers/xm-sensors
+  extraResources:
+    - from: LICENZA.txt
+      to: LICENZA.txt
+    # Note di terze parti (su Windows stanno accanto all'exe, vedi win.extraFiles).
+    - from: THIRD-PARTY-NOTICES.txt
+      to: THIRD-PARTY-NOTICES.txt
+    # Programma di supporto dei sensori: Resources/helpers/xm-sensors (src/main/sensors.js).
+    - from: helpers/bin
+      to: helpers
+      filter: ['xm-sensors']
+
+dmg:
+  artifactName: Xtreme-Monitor-${version}-mac-${arch}.${ext}
+  # Nella finestra del .dmg, accanto all'app, c'è anche la licenza d'uso.
+  contents:
+    - x: 130
+      y: 220
+    - x: 410
+      y: 220
+      type: link
+      path: /Applications
+    - x: 270
+      y: 360
+      type: file
+      path: LICENZA.txt
+
+win:
+  target:
+    - target: zip
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: build/icon.png
+  artifactName: Xtreme-Monitor-${version}-win-x64.${ext}
+  extraResources:
+    # Programma di supporto: resources/helpers/xm-sensors.exe con le DLL e il .config accanto
+    # (tutta la cartella pubblicata da dotnet, senza i simboli di debug e senza il programma Mac).
+    - from: helpers/bin
+      to: helpers
+      filter: ['**/*', '!xm-sensors', '!*.pdb']
+    # Licenze delle librerie del programma di supporto (LibreHardwareMonitorLib MPL-2.0, HidSharp Apache-2.0).
+    - from: helpers/win/licenses
+      to: helpers
+  # La licenza d'uso e le note di terze parti accanto a Xtreme Monitor.exe (nello zip e nella cartella del portable).
+  extraFiles:
+    - from: LICENZA.txt
+      to: LICENZA.txt
+    - from: THIRD-PARTY-NOTICES.txt
+      to: THIRD-PARTY-NOTICES.txt
+
+portable:
+  artifactName: Xtreme-Monitor-${version}-win-x64-portable.exe
+
+# Fusibili di Electron nel binario distribuito: niente ELECTRON_RUN_AS_NODE, niente
+# --inspect da riga di comando, codice caricato solo da app.asar.
+# (Il test di fumo usa Electron da node_modules, senza fusibili.)
+electronFuses:
+  runAsNode: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true

@@ -1,0 +1,64 @@
+name: Pacchetti
+
+# Pacchetti di Xtreme Monitor: zip e portable per Windows, .dmg (arm64, x64, universale) per Mac.
+# Gli archivi DB-IP e le liste si scaricano a ogni build (non sono nel repository); il programma di
+# supporto si compila sul sistema giusto. scripts/check-dist.mjs (predist:win|mac) ferma la build se manca qualcosa.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # Il programma di supporto è net472 (LibreHardwareMonitorLib): si compila con l'SDK .NET 8.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.x
+      - run: npm ci
+      - run: npm run fetch-geo
+      - run: npm run fetch-lists
+      # dotnet publish → helpers/bin/xm-sensors.exe con le DLL accanto (scripts/build-helpers.mjs su win32)
+      - run: npm run build-helpers
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+      - run: npm test
+      - run: npm run test:e2e
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xtreme-monitor-windows
+          path: |
+            release/Xtreme-Monitor-*-win-x64.zip
+            release/Xtreme-Monitor-*-win-x64-portable.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run fetch-geo
+      - run: npm run fetch-lists
+      # swiftc arm64 + x86_64, poi lipo → helpers/bin/xm-sensors universale
+      - run: npm run build-helpers
+      - run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xtreme-monitor-mac
+          path: release/*.dmg
+          if-no-files-found: error
