@@ -8,6 +8,25 @@ function sumOrNull(list, key) {
   return nums.reduce((a, b) => a + b, 0);
 }
 
+// Byte/s per disco da disksIO().disks[] (mai le operazioni IO/s). Abbinamento prudente:
+// Windows: il nome contiene la lettera del volume ("0 C:"); Mac/Linux: /dev/disk3s1 -> disk3.
+// Se non si abbina con certezza: con un solo volume si usa il totale (somma dei dischi), altrimenti null.
+function diskKey(name) {
+  const n = String(name || '').replace(/^\/dev\//, '');
+  const m = n.match(/^(disk\d+|[a-z]+\d*)(?:s\d+|p\d+)*$/i);
+  return m ? m[1].toLowerCase() : n.toLowerCase();
+}
+
+function matchDiskIO(fsEntry, devices) {
+  const mount = String(fsEntry.mount || '');
+  const win = /^([A-Za-z]:)/.exec(mount);
+  const found = devices.filter((d) => {
+    if (win) return new RegExp(`(^|\\s)${win[1]}($|\\s)`, 'i').test(String(d.name || ''));
+    return fsEntry.fs && diskKey(fsEntry.fs) === diskKey(d.name) && diskKey(d.name) !== '';
+  });
+  return found.length === 1 ? found[0] : null;
+}
+
 function mapBattery(b) {
   if (!b || !b.hasBattery) return null;
   const max = num(b.maxCapacity);
@@ -42,8 +61,14 @@ function createPerf({ si, now = Date.now }) {
     try { t = si.time(); } catch { t = null; }
 
     const ifaces = netList.map((n) => ({ name: n.iface, rxSec: num(n.rx_sec), txSec: num(n.tx_sec) }));
-    // disksIO è un totale di sistema: si attribuisce al disco solo se ce n'è uno solo.
-    const single = fsList.length === 1 && iov;
+    const devices = iov && Array.isArray(iov.disks) ? iov.disks : [];
+    const total = devices.length ? { rx: sumOrNull(devices, 'rx_sec'), wx: sumOrNull(devices, 'wx_sec') } : null;
+    const ioFor = (d) => {
+      const dev = matchDiskIO(d, devices);
+      if (dev) return { r: num(dev.rx_sec), w: num(dev.wx_sec) };
+      if (fsList.length === 1 && total) return { r: total.rx, w: total.wx };
+      return { r: null, w: null };
+    };
     return {
       t: now(),
       cpu: {
@@ -56,14 +81,10 @@ function createPerf({ si, now = Date.now }) {
         ? { total: num(m.total), used: num(m.used), available: num(m.available), swapTotal: num(m.swaptotal), swapUsed: num(m.swapused) }
         : null,
       net: { rxSec: sumOrNull(ifaces, 'rxSec'), txSec: sumOrNull(ifaces, 'txSec'), ifaces },
-      disks: fsList.map((d) => ({
-        mount: d.mount,
-        label: d.fs || null,
-        size: num(d.size),
-        used: num(d.used),
-        readSec: single ? num(iov.rIO_sec) : null,
-        writeSec: single ? num(iov.wIO_sec) : null,
-      })),
+      disks: fsList.map((d) => {
+        const io = ioFor(d);
+        return { mount: d.mount, label: d.fs || null, size: num(d.size), used: num(d.used), readSec: io.r, writeSec: io.w };
+      }),
       battery: mapBattery(val(bat)),
       uptime: t ? num(t.uptime) : null,
     };

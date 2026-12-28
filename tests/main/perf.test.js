@@ -13,7 +13,7 @@ function fakeSi(over = {}) {
       { iface: 'wlan0', rx_sec: 50, tx_sec: 5 },
     ],
     fsSize: async () => [{ mount: 'C:', fs: 'C:', size: 500, used: 200 }],
-    disksIO: async () => ({ rIO_sec: 7, wIO_sec: 3 }),
+    disksIO: async () => ({ rIO_sec: 7, wIO_sec: 3, disks: [{ name: '0 C:', rIO_sec: 7, wIO_sec: 3, rx_sec: 4096, wx_sec: 2048 }] }),
     battery: async () => ({ hasBattery: true, percent: 80, isCharging: true, maxCapacity: 90, designedCapacity: 100, cycleCount: 120 }),
     time: () => ({ uptime: 1234 }),
     ...over,
@@ -36,6 +36,8 @@ describe('perf.sample', () => {
       { name: 'wlan0', rxSec: 50, txSec: 5 },
     ]);
     expect(s.disks[0]).toMatchObject({ mount: 'C:', size: 500, used: 200 });
+    expect(s.disks[0].readSec).toBe(4096);
+    expect(s.disks[0].writeSec).toBe(2048);
     expect(s.battery).toEqual({ percent: 80, charging: true, healthPct: 90, cycles: 120 });
     expect(s.uptime).toBe(1234);
   });
@@ -73,6 +75,45 @@ describe('perf.sample', () => {
     expect(s.cpu.load).toBeNull();
     expect(s.cpu.perCore).toEqual([]);
     expect(s.net.rxSec).toBe(150);
+  });
+});
+
+describe('perf.sample dischi', () => {
+  const io = { rIO_sec: 99, wIO_sec: 99, disks: [
+    { name: '0 C:', rx_sec: 1000, wx_sec: 100 },
+    { name: '1 D:', rx_sec: 2000, wx_sec: 200 },
+  ] };
+  it('due volumi: byte/s per volume abbinato, mai operazioni IO', async () => {
+    const perf = createPerf({ si: fakeSi({
+      fsSize: async () => [{ mount: 'C:', fs: 'C:', size: 1, used: 1 }, { mount: 'D:', fs: 'D:', size: 1, used: 1 }],
+      disksIO: async () => io,
+    }) });
+    const s = await perf.sample();
+    expect(s.disks.map((d) => [d.readSec, d.writeSec])).toEqual([[1000, 100], [2000, 200]]);
+  });
+  it('due volumi non abbinabili → null', async () => {
+    const perf = createPerf({ si: fakeSi({
+      fsSize: async () => [{ mount: '/a', fs: '/dev/disk3s1', size: 1, used: 1 }, { mount: '/b', fs: '/dev/disk4s1', size: 1, used: 1 }],
+      disksIO: async () => io,
+    }) });
+    const s = await perf.sample();
+    expect(s.disks.every((d) => d.readSec === null && d.writeSec === null)).toBe(true);
+  });
+  it('mac: /dev/disk0s2 abbinato a disk0', async () => {
+    const perf = createPerf({ si: fakeSi({
+      fsSize: async () => [{ mount: '/', fs: '/dev/disk0s2', size: 1, used: 1 }, { mount: '/x', fs: '/dev/disk9s1', size: 1, used: 1 }],
+      disksIO: async () => ({ disks: [{ name: 'disk0', rx_sec: 5, wx_sec: 6 }, { name: 'disk1', rx_sec: 7, wx_sec: 8 }] }),
+    }) });
+    const s = await perf.sample();
+    expect([s.disks[0].readSec, s.disks[0].writeSec, s.disks[1].readSec]).toEqual([5, 6, null]);
+  });
+  it('un solo volume non abbinabile → totale in byte/s', async () => {
+    const perf = createPerf({ si: fakeSi({
+      fsSize: async () => [{ mount: '/', fs: '/dev/disk3s1s1', size: 1, used: 1 }],
+      disksIO: async () => ({ disks: [{ name: 'disk0', rx_sec: 5, wx_sec: 6 }, { name: 'disk1', rx_sec: 7, wx_sec: 8 }] }),
+    }) });
+    const s = await perf.sample();
+    expect([s.disks[0].readSec, s.disks[0].writeSec]).toEqual([12, 14]);
   });
 });
 
