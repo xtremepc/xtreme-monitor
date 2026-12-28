@@ -1,0 +1,27 @@
+@font-face {
+  font-family: 'Archivo';
+  src: url('fonts/Archivo[wdth,wght].woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+}
+:root {
+  --alluminio: #D7DADD;
+  --pannello: #E6E8EA;
+  --bordo: #C3C7CB;
+  --inchiostro: #1C1D1F;
+  --grigio: #5F646A;
+  --rosso: #C1272D;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--alluminio);
+  color: var(--inchiostro);
+  font-family: 'Archivo', system-ui, sans-serif;
+}
+.top {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 20px; background: var(--pannello); border-bottom: 1px solid var(--bordo);
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-word { font-weight: 600; font-size: 18px; color: var(--grigio); }
