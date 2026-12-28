@@ -6,17 +6,26 @@
     "build:renderer": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs",
     "start": "npm run build && electron .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "fetch-geo": "node scripts/fetch-geo.mjs",
+    "check-geo": "node scripts/check-geo.mjs",
+    "predist:mac": "node scripts/check-geo.mjs",
+    "predist:win": "node scripts/check-geo.mjs",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win"
   },
   "license": "UNLICENSED",
   "description": "Xtreme Monitor",
   "devDependencies": {
     "@playwright/test": "1.66.1",
+    "d3-geo": "3.1.2",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "jsdom": "29.1.1",
-    "vitest": "5.1.2"
+    "topojson-client": "3.1.0",
+    "vitest": "5.1.2",
+    "world-atlas": "2.0.2"
   },
   "productName": "Xtreme Monitor",
   "private": true,

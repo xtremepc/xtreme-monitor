@@ -3,3 +3,4 @@ dist/
 release/
 .superpowers/
 .DS_Store
+data/geo/
