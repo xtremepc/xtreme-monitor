@@ -9,6 +9,7 @@ const { createScheduler } = require('./scheduler');
 const { createProcs } = require('./procs');
 const { run } = require('./run');
 const { createConns, countByPid } = require('./conns');
+const { createLists, REFRESH_MS } = require('./lists');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -163,6 +164,16 @@ function start() {
     // Sorgente privilegiata (lsof come amministratore): la fornirà il Task 9.
     const conns = createConns({ run, platform: process.platform, privilegedSource: () => null });
     registerAppIpc({ procs });
+    // Liste di IP malevoli: all'avvio e poi ogni 12 ore, in sottofondo (match lo userà il Task 7).
+    const lists = createLists({
+      fetch: globalThis.fetch,
+      dir: path.join(app.getPath('userData'), 'lists'),
+      bundledDir: path.join(__dirname, '..', '..', 'data', 'lists'),
+      userAgent: `XtremeMonitor/${app.getVersion()}`,
+    });
+    const refreshLists = () => { lists.refresh().catch(() => {}); };
+    refreshLists();
+    setInterval(refreshLists, REFRESH_MS).unref();
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     createWindow(procs, conns);

@@ -13,3 +13,20 @@
   (CC BY-SA 4.0, copia in `scripts/data/iso3166.csv`). Nomi in italiano e inglese da `Intl.DisplayNames`.
   I territori troppo piccoli per i confini (SG, HK, MT, BH, LU, MC, SM, VA, LI, AD e altri) hanno coordinate note
   scritte nello script.
+- **Liste di IP malevoli** (verificate il 28/12/2026; nessuna richiede chiave; il confronto avviene solo sul computer).
+  Aggiornamento all'avvio e ogni 12 ore, cache nella cartella dati (`lists/`), copia inclusa in `data/lists/`
+  (si rinnova con `npm run fetch-lists`, che scarica solo le liste con copia ammessa).
+  - **abuse.ch Feodo Tracker** (server di controllo di botnet): `https://feodotracker.abuse.ch/downloads/ipblocklist.txt`.
+    Condizioni: [abuse.ch Terms of Use](https://abuse.ch/terms-of-use/) e [pagina Feodo Tracker](https://feodotracker.abuse.ch/blocklist/):
+    Feodo Tracker è «free to use without limitations according to Creative Commons principles (CC0)», anche per uso commerciale.
+    Nessuna chiave. **Copia inclusa: sì.**
+  - **Spamhaus DROP** (reti dirottate o usate da criminali; v4 e v6):
+    `https://www.spamhaus.org/drop/drop_v4.json` e `https://www.spamhaus.org/drop/drop_v6.json`. Condizioni:
+    [DROP Terms](https://www.spamhaus.org/drop/terms/): uso gratuito, ma «nothing in these Terms shall be construed as
+    granting an assignment or licence of any intellectual property rights» (copyright e diritti sul database restano a
+    Spamhaus) e il nome «Spamhaus» non va usato in materiali promozionali o commerciali. Nessuna chiave.
+    **Copia inclusa: no** (nessuna licenza di ridistribuzione), solo download a runtime. Nell'app va citata come
+    «lista DROP» nelle informazioni tecniche, mai nel marketing.
+  - **Nodi di uscita Tor**: `https://check.torproject.org/torbulkexitlist` (un IP per riga, nessuna chiave). Il Tor Project
+    non pubblica per questo elenco una licenza esplicita (servizio pubblico di verifica). **Copia inclusa: no**, solo
+    download a runtime.

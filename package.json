@@ -8,6 +8,7 @@
     "start": "npm run build && electron .",
     "test": "vitest run",
     "fetch-geo": "node scripts/fetch-geo.mjs",
+    "fetch-lists": "node scripts/fetch-lists.mjs",
     "check-geo": "node scripts/check-geo.mjs",
     "predist:mac": "node scripts/check-geo.mjs",
     "predist:win": "node scripts/check-geo.mjs",

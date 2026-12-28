@@ -152,4 +152,4 @@ function createIpInfo({ countryDb, asnDb, centroids, reverse }) {
   return { lookup, host };
 }
 
-module.exports = { classifyScope, createIpInfo };
+module.exports = { classifyScope, createIpInfo, parseV6 };
