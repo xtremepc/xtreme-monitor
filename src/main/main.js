@@ -1,8 +1,11 @@
+const fs = require('node:fs');
+const dns = require('node:dns');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, session, shell } = require('electron');
 const { resolveDataDir } = require('./paths');
 
 const si = require('systeminformation');
+const { Reader } = require('mmdb-lib');
 const { registerAppIpc, isHttps } = require('./ipc');
 const { createPerf } = require('./perf');
 const { createScheduler } = require('./scheduler');
@@ -10,6 +13,9 @@ const { createProcs } = require('./procs');
 const { run } = require('./run');
 const { createConns, countByPid } = require('./conns');
 const { createLists, REFRESH_MS } = require('./lists');
+const { createIpInfo } = require('./ipinfo');
+const { createSignature } = require('./signature');
+const { createEnricher } = require('./enrich');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -76,7 +82,7 @@ function isBlockedShortcut(input) {
 }
 
 // Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
-function attachScheduler(win, procs, conns) {
+function attachScheduler(win, procs, conns, enricher) {
   const perf = createPerf({ si });
   // Ultimo conteggio connessioni per pid (dal task conns), applicato ai processi prima dell'invio.
   let connCounts = new Map();
@@ -91,7 +97,12 @@ function attachScheduler(win, procs, conns) {
         everyMs: 2000,
         hiddenEveryMs: null,
         channel: 'xm:procs',
-        run: async () => (await procs.list()).map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0 })),
+        run: async () => {
+          const list = (await procs.list()).map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0 }));
+          const out = enricher.onProcs(list); // firma (dalla cache) e rischio
+          send('xm:alerts', enricher.alerts());
+          return out;
+        },
       },
       // Connessioni: ogni 3 s, nessun invio a finestra nascosta.
       conns: {
@@ -101,7 +112,9 @@ function attachScheduler(win, procs, conns) {
         run: async () => {
           const list = await conns.list();
           connCounts = countByPid(list);
-          return list;
+          const out = enricher.onConns(list); // ip + rischio per connessione
+          send('xm:alerts', enricher.alerts());
+          return out;
         },
       },
     },
@@ -116,7 +129,7 @@ function attachScheduler(win, procs, conns) {
   scheduler.start();
 }
 
-function createWindow(procs, conns) {
+function createWindow(procs, conns, enricher) {
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -144,7 +157,7 @@ function createWindow(procs, conns) {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
-  attachScheduler(win, procs, conns);
+  attachScheduler(win, procs, conns, enricher);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
 }
@@ -164,7 +177,7 @@ function start() {
     // Sorgente privilegiata (lsof come amministratore): la fornirà il Task 9.
     const conns = createConns({ run, platform: process.platform, privilegedSource: () => null });
     registerAppIpc({ procs });
-    // Liste di IP malevoli: all'avvio e poi ogni 12 ore, in sottofondo (match lo userà il Task 7).
+    // Liste di IP malevoli: all'avvio e poi ogni 12 ore, in sottofondo .
     const lists = createLists({
       fetch: globalThis.fetch,
       dir: path.join(app.getPath('userData'), 'lists'),
@@ -174,11 +187,28 @@ function start() {
     const refreshLists = () => { lists.refresh().catch(() => {}); };
     refreshLists();
     setInterval(refreshLists, REFRESH_MS).unref();
+    // Posizione e proprietario degli IP, offline: i file DB-IP si leggono una volta all'avvio.
+    // Se mancano, ipinfo risponde comunque (con valori null).
+    const dataDir = path.join(__dirname, '..', '..', 'data');
+    const openDb = (file) => {
+      try { return new Reader(fs.readFileSync(path.join(dataDir, 'geo', file))); } catch { return null; }
+    };
+    let centroids = {};
+    try { centroids = JSON.parse(fs.readFileSync(path.join(dataDir, 'centroids.json'), 'utf8')); } catch { centroids = {}; }
+    const ipinfo = createIpInfo({
+      countryDb: openDb('dbip-country-lite.mmdb'),
+      asnDb: openDb('dbip-asn-lite.mmdb'),
+      centroids,
+      reverse: (ip) => dns.promises.reverse(ip),
+    });
+    // Firme dei programmi: controllate in sottofondo (massimo 4 alla volta), in cache per percorso + data.
+    const signature = createSignature({ run, platform: process.platform, stat: (p) => fs.promises.stat(p) });
+    const enricher = createEnricher({ ipinfo, lists, signature, platform: process.platform, env: process.env });
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    createWindow(procs, conns);
+    createWindow(procs, conns, enricher);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns);
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns, enricher);
     });
   });
 
