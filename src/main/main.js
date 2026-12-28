@@ -8,6 +8,7 @@ const { createPerf } = require('./perf');
 const { createScheduler } = require('./scheduler');
 const { createProcs } = require('./procs');
 const { run } = require('./run');
+const { createConns, countByPid } = require('./conns');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -74,8 +75,10 @@ function isBlockedShortcut(input) {
 }
 
 // Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
-function attachScheduler(win, procs) {
+function attachScheduler(win, procs, conns) {
   const perf = createPerf({ si });
+  // Ultimo conteggio connessioni per pid (dal task conns), applicato ai processi prima dell'invio.
+  let connCounts = new Map();
   const send = (channel, data) => {
     if (!win.isDestroyed()) win.webContents.send(channel, data);
   };
@@ -83,7 +86,23 @@ function attachScheduler(win, procs) {
     tasks: {
       perf: { everyMs: 1000, hiddenEveryMs: 5000, channel: 'xm:perf', run: () => perf.sample() },
       // Processi: ogni 2 s, nessun invio a finestra nascosta.
-      procs: { everyMs: 2000, hiddenEveryMs: null, channel: 'xm:procs', run: () => procs.list() },
+      procs: {
+        everyMs: 2000,
+        hiddenEveryMs: null,
+        channel: 'xm:procs',
+        run: async () => (await procs.list()).map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0 })),
+      },
+      // Connessioni: ogni 3 s, nessun invio a finestra nascosta.
+      conns: {
+        everyMs: 3000,
+        hiddenEveryMs: null,
+        channel: 'xm:conns',
+        run: async () => {
+          const list = await conns.list();
+          connCounts = countByPid(list);
+          return list;
+        },
+      },
     },
     send,
   });
@@ -96,7 +115,7 @@ function attachScheduler(win, procs) {
   scheduler.start();
 }
 
-function createWindow(procs) {
+function createWindow(procs, conns) {
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -124,7 +143,7 @@ function createWindow(procs) {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
-  attachScheduler(win, procs);
+  attachScheduler(win, procs, conns);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
 }
@@ -141,12 +160,14 @@ function start() {
   app.whenReady().then(() => {
     setupMenu();
     const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o) });
+    // Sorgente privilegiata (lsof come amministratore): la fornirà il Task 9.
+    const conns = createConns({ run, platform: process.platform, privilegedSource: () => null });
     registerAppIpc({ procs });
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    createWindow(procs);
+    createWindow(procs, conns);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs);
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns);
     });
   });
 
