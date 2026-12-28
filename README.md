@@ -1,143 +1,160 @@
-# Xtreme Monitor
+<p align="center">
+  <img src="docs/schermate/icona.png" alt="Icona di Xtreme Monitor" width="112" height="112">
+</p>
 
-Xtreme Monitor è un monitor di sistema per Windows e Mac, nello stile di Gestione attività, pensato per capire
-a colpo d'occhio cosa fa il computer e con chi si collega.
+<h1 align="center">Xtreme Monitor</h1>
 
-- **Panoramica:** CPU con grafico, memoria, temperatura della CPU, rete (e GPU se dedicata), la mappa del mondo
-  con i paesi a cui il PC è collegato e gli avvisi più importanti.
-- **Processi:** nomi comprensibili e icone, uso di CPU e memoria, connessioni, firma del programma e livello di
-  rischio (normale, da controllare, sospetto) con il motivo; chiusura di un processo sempre con conferma.
-- **Connessioni:** indirizzo, paese e proprietario di ogni IP (archivi DB-IP inclusi, nessuna richiesta esterna),
-  confronto con liste pubbliche di IP malevoli fatto solo sul computer.
-- **Prestazioni:** grafici di CPU per core, memoria, dischi, rete, GPU e sensori (temperature e ventole).
-- **Sblocca tutto:** su Windows riavvia l'app come amministratore; sul Mac chiede la password una volta per
-  vedere le connessioni di tutti i processi, anche quelli di sistema e degli altri utenti (l'elenco dei
-  processi è già completo senza password).
+<p align="center">
+  <strong>Il monitor di sistema per Windows e Mac che mostra cosa fa il computer e con chi si collega.</strong><br>
+  Processi, connessioni su una mappa del mondo, prestazioni e sensori, con avvisi spiegati in parole semplici.
+</p>
 
-Nessuna telemetria. L'app si collega solo alle fonti delle liste di IP, a `https://xtremepc.it/monitor/version.json`
-per l'avviso di nuova versione e alla risoluzione DNS inversa del sistema. Italiano e inglese.
-Pagina del prodotto: <https://xtremepc.it/download#xtreme-monitor>.
+## Download
 
-### Windows: temperatura della CPU e PawnIO
+Programma gratuito, si scarica direttamente dal sito di Xtreme Pc:
 
-Su Windows la temperatura della CPU richiede il driver **PawnIO**, che non è incluso e va installato a parte dal
-sito ufficiale: <https://pawnio.eu>. Senza PawnIO tutto il resto funziona (GPU, dischi, batteria e il resto) e la
-temperatura della CPU risulta «non disponibile: serve PawnIO», con un pulsante che apre la pagina.
-Xtreme Monitor **non usa mai WinRing0** (segnalato da Windows Defender come driver vulnerabile).
+| Sistema | Download |
+| --- | --- |
+| **Windows** 10/11 (64 bit) | [Scarica per Windows](https://xtremepc.it/download/xtreme-monitor/windows) |
+| **Mac** (macOS 12 o successivo, Apple Silicon e Intel) | [Scarica per Mac](https://xtremepc.it/download/xtreme-monitor/mac) |
 
-I pacchetti non sono firmati: su Windows SmartScreen chiede «Ulteriori informazioni → Esegui comunque»;
-sul Mac l'app ha una firma ad hoc e al primo avvio va sbloccata da Impostazioni di Sistema → Privacy e sicurezza.
+Scheda del programma, con descrizione e licenza: [xtremepc.it/download#xtreme-monitor](https://xtremepc.it/download#xtreme-monitor).
 
-## Costruire l'app
+![Panoramica di Xtreme Monitor: riquadri di CPU, memoria, temperatura e rete, mappa del mondo con le connessioni e avvisi](docs/schermate/panoramica.png)
 
-Servono Node.js 22; sul Mac gli strumenti di Xcode (`swiftc`, `lipo`); su Windows l'SDK .NET 8.
+*Le immagini usano dati di esempio: nomi, indirizzi e programmi non sono quelli di un computer reale.*
+
+## Funzionalità
+
+### Panoramica
+- Riquadri con CPU (grafico degli ultimi 60 secondi), memoria, temperatura della CPU e rete (ricezione e invio); su un computer con scheda video dedicata compare anche il riquadro GPU.
+- Mappa del mondo a puntini con un arco da «Questo PC» verso ogni destinazione, colorato per livello: normale, da controllare, sospetto.
+- Il riepilogo sopra la mappa: numero di connessioni, di programmi e di paesi.
+- Clic su un punto della mappa: i programmi e le connessioni verso quel paese.
+- Avvisi in evidenza sotto la mappa, con il motivo in una frase e un'azione («Chiudi il processo» o «Dettagli»).
+- Le connessioni locali (rete di casa, localhost) non finiscono sulla mappa.
+
+### Processi
+- Elenco come in Gestione attività, con nome comprensibile e icona del programma, uso di CPU e memoria, numero di connessioni e livello di rischio.
+- Ricerca per nome o percorso e ordinamento per colonna; l'elenco resta fluido anche con centinaia di processi.
+- Pannello di dettaglio: percorso, firma del programma, utente, orario di avvio, CPU, memoria e connessioni del programma con paese e proprietario.
+- Il perché di ogni segnalazione, spiegato con parole semplici e consigli su cosa fare.
+- Chiusura di un processo sempre con conferma; se il programma non risponde, chiusura forzata con una seconda conferma.
+- I processi vitali del sistema e Xtreme Monitor stesso non si possono chiudere: il pulsante è disattivato e dice perché.
+- Per i processi di altri utenti o di sistema l'app propone «Sblocca tutto».
+
+### Connessioni
+- Per ogni connessione attiva: programma, indirizzo e porta remoti, nome host (quando disponibile), paese, proprietario dell'IP, stato e livello di rischio.
+- Paese e proprietario si calcolano sul computer con gli archivi DB-IP inclusi nel programma: nessuna richiesta esterna.
+- Confronto degli indirizzi con liste pubbliche di IP malevoli (server di botnet, reti usate da criminali, nodi di uscita Tor), fatto solo sul computer e aggiornato all'avvio e ogni 12 ore. Se manca la rete resta una copia di riserva inclusa.
+- «Solo internet» oppure «Anche locali», filtro per programma e per livello, ricerca per IP, host o programma.
+- Doppio clic (o Invio) su una riga: si apre il programma nella vista Processi.
+
+### Prestazioni
+- CPU: grafico degli ultimi 5 minuti, uso di ogni core nell'ultimo minuto, frequenza, temperatura, consumo, numero di core e tempo di accensione.
+- Memoria: in uso, disponibile, totale e memoria di scambio su disco.
+- Scheda video (una per ogni scheda): uso, temperatura, memoria video, frequenza, ventola e consumo.
+- Dischi: spazio usato, velocità di lettura e scrittura, salute e vita residua quando il sistema la espone.
+- Rete: ricezione e invio per ogni scheda.
+- Batteria: carica, stato, salute e cicli di carica.
+- Temperature e ventole raggruppate per componente (processore, scheda video, dischi, batteria, altri sensori, ventole).
+- Informazioni di sistema: produttore, modello, sistema operativo, processore, scheda madre.
+- I valori che il computer non fornisce risultano «non disponibili», con il motivo: mai numeri inventati.
+
+### Avvisi e livelli di rischio
+- Tre livelli: **normale**, **da controllare**, **sospetto**, ognuno con la ragione in una frase.
+- Sospetto: indirizzo in una lista pubblica di server malevoli, processo che imita un nome di sistema da una cartella sbagliata, programma non firmato avviato da una cartella temporanea o dei download con connessioni a internet.
+- Da controllare: programmi di controllo remoto con connessioni attive, programmi non firmati che si collegano a internet, porte tipiche di strumenti malevoli, connessioni attraverso Tor.
+- Nessun falso allarme sui programmi comuni: i programmi firmati da editori riconosciuti non vengono segnalati per indizi deboli.
+- Gli avvisi sono indicativi: Xtreme Monitor non è un antivirus.
+
+### Permessi: «Sblocca tutto»
+- Funziona subito, senza password, con ciò che il sistema concede.
+- **Windows:** «Sblocca tutto» riavvia l'app come amministratore e riprende la sezione e i filtri aperti.
+- **Mac:** «Sblocca tutto» chiede la password una volta per vedere le connessioni di tutti i processi, anche quelli di sistema e degli altri utenti (l'elenco dei processi è già completo senza password).
+
+### Impostazioni e informazioni
+- Lingua: come il sistema, italiano o inglese.
+- Informazioni sulla versione, licenza del programma e componenti di terzi con le rispettive licenze, data delle liste di IP in uso.
+- Avviso quando esce una nuova versione, con il link alla pagina del sito.
+
+### Leggero e discreto
+- Aggiornamenti ogni secondo per le prestazioni, 2 secondi per i processi, 3 per connessioni e mappa; a finestra ridotta a icona gli aggiornamenti si sospendono.
+- Tutto il lavoro avviene in sottofondo: l'app resta sotto pochi punti di CPU.
+- Rispetta l'impostazione «riduci movimento» del sistema.
+
+## Schermate
+
+### Processi
+![Elenco dei processi con livello di rischio e pannello di dettaglio sul programma selezionato](docs/schermate/processo-dettaglio.png)
+*Ogni programma ha un livello di rischio; il pannello a destra spiega il perché, con firma, percorso e connessioni.*
+
+![Elenco dei processi ordinato per rischio](docs/schermate/processi.png)
+*Ricerca, ordinamento per colonna e icone dei programmi.*
+
+![Conferma prima di chiudere un processo](docs/schermate/chiusura-conferma.png)
+*La chiusura di un processo chiede sempre conferma.*
+
+### Connessioni
+![Elenco delle connessioni con paese, proprietario e rischio](docs/schermate/connessioni.png)
+*Paese e proprietario di ogni indirizzo, con filtri per programma e livello.*
+
+### Mappa
+![Mappa con il dettaglio del paese selezionato](docs/schermate/paese.png)
+*Un clic su un punto mostra programmi e connessioni verso quel paese.*
+
+### Prestazioni
+![Prestazioni: CPU, core, memoria, rete e batteria](docs/schermate/prestazioni.png)
+*CPU con grafico e uso per core, memoria, rete e batteria.*
+
+![Prestazioni: scheda video, dischi e sistema](docs/schermate/prestazioni-gpu.png)
+*Scheda video, dischi con salute e informazioni di sistema.*
+
+![Prestazioni: temperature e ventole](docs/schermate/prestazioni-sensori.png)
+*Temperature e ventole raggruppate per componente; i valori mancanti sono spiegati.*
+
+### Impostazioni e informazioni
+![Impostazioni e informazioni: lingua, versione, componenti di terzi](docs/schermate/impostazioni.png)
+*Lingua, versione, licenza e componenti di terzi.*
+
+### Anche su Windows
+![Panoramica su Windows, con il riquadro GPU e l'invito a installare PawnIO per la temperatura della CPU](docs/schermate/panoramica-windows.png)
+*Su Windows la temperatura della CPU richiede PawnIO (vedi sotto).*
+
+## Requisiti
+
+- **Windows** 10 o 11, 64 bit. Non serve installare nulla: ZIP oppure un unico `.exe` portatile.
+- **Mac** con macOS 12 o successivo, Apple Silicon o Intel (un solo `.dmg` per entrambi).
+- Su Windows la **temperatura della CPU** richiede il driver gratuito [PawnIO](https://pawnio.eu), da installare a parte. Senza, tutto il resto funziona e la temperatura risulta «non disponibile: serve PawnIO». Xtreme Monitor non usa mai WinRing0.
+
+## Prima apertura
+
+I programmi non sono firmati da uno sviluppatore certificato, quindi alla prima apertura il sistema chiede una conferma.
+
+- **Windows:** SmartScreen può mostrare un avviso. Fai clic su **Ulteriori informazioni**, poi su **Esegui comunque**.
+- **Mac:** la prima volta fai clic destro sull'app, poi **Apri** e ancora **Apri**. Se non basta, vai in Impostazioni di Sistema, **Privacy e sicurezza** e scegli **Apri comunque**.
+
+## Privacy
+
+Nessuna telemetria e nessun dato dell'utente lascia il computer. Posizione e proprietario degli indirizzi si calcolano con archivi inclusi nel programma e il confronto con le liste di IP malevoli avviene sul computer. L'app si collega soltanto alle fonti pubbliche delle liste di IP, a `https://xtremepc.it/monitor/version.json` per l'avviso di nuova versione e alla risoluzione DNS inversa del sistema.
+
+## Licenza
+
+Programma gratuito, vedi [LICENZA.txt](LICENZA.txt). Componenti di terzi: [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Posizione degli IP: IP Geolocation by [DB-IP](https://db-ip.com).
+
+© 2026 Xtreme Pc s.a.s. di Ferrero Carlo & C.
+
+## Per sviluppatori
+
+Servono Node.js 22; sul Mac gli strumenti di Xcode, su Windows l'SDK .NET 8.
 
 ```sh
 npm ci
-npm run fetch-geo      # archivi DB-IP Lite in data/geo (mese corrente, o il precedente a inizio mese; non riscarica se aggiornati)
-npm run fetch-lists    # copia inclusa delle liste di IP in data/lists
-npm run build-helpers  # programma dei sensori in helpers/bin (Mac: swiftc + lipo; Windows: dotnet publish)
-npm run dist           # pacchetti della piattaforma corrente in release/
+npm start            # avvio in sviluppo
+npm test             # test unitari
+npm run test:e2e     # test di fumo con dati finti
+npm run dist         # pacchetti della piattaforma corrente in release/
 ```
 
-`npm run dist` esegue da solo i tre passi precedenti (`predist`) e poi `dist:mac` o `dist:win`. Prima di
-costruire, `scripts/check-dist.mjs` ferma la build se mancano gli archivi, le liste o il programma dei sensori.
-
-- **Mac** (`npm run dist:mac`): `Xtreme-Monitor-<versione>-mac-universal.dmg`, più `-mac-arm64.dmg` e `-mac-x64.dmg`.
-  Nella finestra del .dmg ci sono l'app, il collegamento ad Applicazioni e `LICENZA.txt`.
-- **Windows** (`npm run dist:win`, solo su Windows): `Xtreme-Monitor-<versione>-win-x64.zip` e
-  `-win-x64-portable.exe`. Nello zip `LICENZA.txt` e `THIRD-PARTY-NOTICES.txt` sono accanto all'exe; nel portable
-  licenza e informazioni di terze parti si leggono dall'app (Impostazioni e informazioni).
-- **GitHub Actions** (`.github/workflows/build.yml`): con un tag `v*` o a mano costruisce i pacchetti Windows
-  (con test e test di fumo) e i .dmg del Mac.
-
-Altri comandi: `npm start` (avvio in sviluppo), `npm test` (test unitari), `npm run test:e2e` (test di fumo
-con dati finti: `XM_FAKE_DATA=1`, valido solo con l'app non impacchettata), `npm run icon` (rigenera
-`build/icon.png` da `build/icon.svg`).
-
-## Dati di terze parti
-
-- **Posizione e proprietario degli IP:** IP Geolocation by DB-IP. Archivi «IP to Country Lite» e «IP to ASN Lite»
-  di [DB-IP](https://db-ip.com), licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  Si scaricano con `npm run fetch-geo` in `data/geo/` (non versionata); `npm run check-geo` fallisce se mancano
-  (prima di `dist:mac` e `dist:win` lo stesso controllo lo fa `scripts/check-dist.mjs`).
-- **Note di terze parti:** `THIRD-PARTY-NOTICES.txt` (Mac in `Resources`, Windows accanto all'exe nello zip) elenca licenze e attribuzioni: Electron,
-  systeminformation, mmdb-lib (MIT), DB-IP (CC BY 4.0), Natural Earth / world-atlas, IPsum (Unlicense), carattere
-  Archivo (OFL). Su Windows accanto al programma dei sensori ci sono le licenze di LibreHardwareMonitorLib
-  (MPL-2.0) e HidSharp (Apache-2.0), da `helpers/win/licenses/`. Le licenze di Chromium sono in
-  `LICENSES.chromium.html`, incluso da Electron.
-- **Centri dei paesi (`data/centroids.json`):** generati una volta con `node scripts/gen-centroids.mjs`.
-  Confini: [world-atlas](https://github.com/topojson/world-atlas) `countries-10m` (Natural Earth, pubblico dominio),
-  centroide del poligono più grande di ogni paese (`d3-geo`). Codici ISO 3166: tabella di
-  [lukes/ISO-3166-countries-with-regional-codes](https://github.com/lukes/ISO-3166-countries-with-regional-codes)
-  (CC BY-SA 4.0, copia in `scripts/data/iso3166.csv`). Nomi in italiano e inglese da `Intl.DisplayNames`.
-  I territori troppo piccoli per i confini (SG, HK, MT, BH, LU, MC, SM, VA, LI, AD e altri) hanno coordinate note
-  scritte nello script.
-- **Liste di IP malevoli** (verificate il 28/12/2026; nessuna richiede chiave; il confronto avviene solo sul computer).
-  Aggiornamento all'avvio e ogni 12 ore, cache nella cartella dati (`lists/`), copia inclusa in `data/lists/`
-  (si rinnova con `npm run fetch-lists`, che scarica solo le liste con copia ammessa).
-  - **abuse.ch Feodo Tracker** (server di controllo di botnet): `https://feodotracker.abuse.ch/downloads/ipblocklist.txt`.
-    Condizioni: [abuse.ch Terms of Use](https://abuse.ch/terms-of-use/) e [pagina Feodo Tracker](https://feodotracker.abuse.ch/blocklist/):
-    Feodo Tracker è «free to use without limitations according to Creative Commons principles (CC0)», anche per uso commerciale.
-    Nessuna chiave. **Copia inclusa: no.** Nota: al 28/12/2026 i dataset di Feodo Tracker risultano vuoti (home
-    di abuse.ch) e la vecchia copia conteneva IP cloud riassegnati (falsi positivi), quindi resta solo il download a runtime.
-  - **Spamhaus DROP** (reti dirottate o usate da criminali; v4 e v6):
-    `https://www.spamhaus.org/drop/drop_v4.json` e `https://www.spamhaus.org/drop/drop_v6.json`. Condizioni:
-    [DROP Terms](https://www.spamhaus.org/drop/terms/): uso gratuito, ma «nothing in these Terms shall be construed as
-    granting an assignment or licence of any intellectual property rights» (copyright e diritti sul database restano a
-    Spamhaus) e il nome «Spamhaus» non va usato in materiali promozionali o commerciali. Nessuna chiave.
-    **Copia inclusa: no** (nessuna licenza di ridistribuzione), solo download a runtime. Nell'app va citata come
-    «lista DROP» nelle informazioni tecniche, mai nel marketing.
-  - **Nodi di uscita Tor**: `https://check.torproject.org/torbulkexitlist` (un IP per riga, nessuna chiave). Il Tor Project
-    non pubblica per questo elenco una licenza esplicita (servizio pubblico di verifica). **Copia inclusa: no**, solo
-    download a runtime.
-  - **IPsum livello 5** (IP presenti in almeno 5 blacklist pubbliche: scelta prudente per limitare i falsi positivi):
-    `https://raw.githubusercontent.com/stamparm/ipsum/master/levels/5.txt`, repository
-    [stamparm/ipsum](https://github.com/stamparm/ipsum). Licenza: Unlicense (pubblico dominio), nessuna chiave.
-    **Copia inclusa: sì** (`data/lists/ipsum-5.txt`), più aggiornamento a runtime.
-  - **Deviazione accettata:** Spamhaus DROP, Tor e Feodo sono solo a runtime per ragioni di licenza o di qualità del dato;
-    al primo avvio senza rete è quindi disponibile solo la lista inclusa (IPsum 5).
-
-## Sensori (programmi di supporto)
-
-Temperature, GPU e ventole arrivano da un piccolo programma separato che scrive una riga JSON ogni 2 s
-(`src/main/sensors.js` lo avvia, lo riavvia al massimo 3 volte in 5 minuti e calcola cosa manca e perché).
-Si compila con `npm run build:helpers` in `helpers/bin/` (non versionata): sul Mac il programma Mac, su Windows
-quello Windows. Senza programma l'app funziona lo stesso e i sensori risultano «non disponibili».
-Con `XM_LOG_SENSORS=1 npm start` il terminale mostra cosa arriva.
-
-### Mac (`helpers/mac/sensors.swift`)
-
-Swift, universale (arm64 + x86_64, macOS 12+), nessuna password. Usa interfacce private di macOS caricate al volo:
-se una manca il valore si omette. Provato il 28/12/2026 su **Apple M6 (Mac18,1), macOS 27.2.1**
-(provato anche il ramo x86_64 con Rosetta). `helpers/bin/xm-sensors --probe` stampa in chiaro cosa si legge.
-
-| Dato | Fonte | Su M6 / macOS 27.2.1 |
-| --- | --- | --- |
-| Temperature (47 sensori) | IOHID, eventi di temperatura | **sì**: `PMU tdie*`/`PMU2 tdie*` (CPU), `PMU tdev*`, `PMU tcal` (altro), `gas gauge battery` (batteria), `NAND CH0 temp` (SSD) |
-| Temperatura CPU | il più caldo dei sensori `tdie` | **sì** |
-| Temperatura GPU | SMC, chiavi `Tg…` (18 chiavi valide) | **sì** (il più caldo); l'IOHID non ha sensori con «GPU» nel nome |
-| Nome GPU, memoria GPU in uso | IORegistry `AGXAccelerator` (`model`, `In use system memory`) | **sì** («Apple M6», 12 core); totale: non esiste (memoria unificata) |
-| Uso GPU | IORegistry `Device Utilization %` | **sì** |
-| Uso GPU (residenza attiva) | IOReport `GPU Stats`/`GPUPH` | funziona, ma conta anche la GPU accesa al minimo (stato P1): ~60–75% a riposo contro ~30% del driver, quindi è solo la riserva |
-| Consumo GPU | IOReport `Energy Model`/`GPU Energy` | **sì** (0,3–0,5 W a riposo) |
-| Consumo CPU | IOReport `Energy Model` | **no**: su M6 il gruppo espone solo `GPU Energy`, `PCIe Port*`, `apciec*` |
-| Frequenze CPU, frequenza GPU | IOReport + tabelle `pmgr` | **no** (non tentato: richiede tabelle non documentate) |
-| Ventole | SMC `FNum`, `F0Ac` | **sì**: 1 ventola (0 giri/min a riposo) |
-| Salute SSD | — | **no** (servirebbe SMART con privilegi) |
-
-### Windows (`helpers/win/SensorHelper`)
-
-C# con [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) **0.9.6** (MPL 2.0),
-target **net472**: .NET Framework 4.7.2+ è già incluso in Windows 10 (1803+) e 11, quindi non serve installare nulla.
-Si pubblica in `helpers/bin/xm-sensors.exe` con le DLL accanto (compilato su GitHub Actions; sul Mac solo `dotnet build`).
-Gruppi attivi: CPU, GPU, dischi, scheda madre, batteria (non la RAM).
-
-- **Driver:** mai WinRing0. Verifica del 28/12/2026 sul pacchetto 0.9.6 e sulle dipendenze ripristinate: nessuna
-  occorrenza di «WinRing0» in `LibreHardwareMonitorLib.dll` (testo ASCII e UTF-16), nessun file `.sys`, nessun
-  eseguibile o archivio gzip incorporato; il driver usato è PawnIO (`\\?\GLOBALROOT\Device\PawnIO`, moduli `.bin`
-  di PawnIO come risorse). La dipendenza `RAMSPDToolkit-NDD` («no driver distribution») contiene solo
-  un'interfaccia di codice per WinRing0, nessun driver; la usa solo il gruppo RAM, che resta spento.
-- **PawnIO:** rilevato dal registro (`HKLM\SYSTEM\CurrentControlSet\Services\PawnIO` o
-  `...\Uninstall\PawnIO`) e riportato nella riga `hello` (`caps` contiene `pawnio`). Senza amministratore la
-  temperatura della CPU manca con motivo `needs_admin`; da amministratore senza PawnIO con `needs_pawnio`.
+Dettagli su costruzione, dati di terze parti e programmi dei sensori: [docs/SVILUPPO.md](docs/SVILUPPO.md).
