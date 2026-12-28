@@ -2,7 +2,10 @@ const path = require('node:path');
 const { app, BrowserWindow, Menu, session, shell } = require('electron');
 const { resolveDataDir } = require('./paths');
 
+const si = require('systeminformation');
 const { registerAppIpc, isHttps } = require('./ipc');
+const { createPerf } = require('./perf');
+const { createScheduler } = require('./scheduler');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -68,6 +71,27 @@ function isBlockedShortcut(input) {
   return false;
 }
 
+// Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
+function attachScheduler(win) {
+  const perf = createPerf({ si });
+  const send = (channel, data) => {
+    if (!win.isDestroyed()) win.webContents.send(channel, data);
+  };
+  const scheduler = createScheduler({
+    tasks: {
+      perf: { everyMs: 1000, hiddenEveryMs: 5000, channel: 'xm:perf', run: () => perf.sample() },
+    },
+    send,
+  });
+  // Dati statici del sistema: una volta a pagina caricata e su richiesta.
+  const sendSystem = async () => send('xm:system', await perf.static());
+  win.webContents.on('did-finish-load', () => { sendSystem().catch(() => {}); });
+  for (const ev of ['hide', 'minimize']) win.on(ev, () => scheduler.setHidden(true));
+  for (const ev of ['show', 'restore']) win.on(ev, () => scheduler.setHidden(false));
+  win.on('closed', () => scheduler.stop());
+  scheduler.start();
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1180,
@@ -96,6 +120,7 @@ function createWindow() {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
+  attachScheduler(win);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
 }
