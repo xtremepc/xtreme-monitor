@@ -275,3 +275,31 @@ nello ZIP, accanto al .exe e nel .dmg.
   `/assets/images/download/xtreme-monitor.png`, `monitor/version.json` per l'avviso di
   versione (con il `.htaccess` che sblocca i .json, come `radio/`). Pubblicazione con
   «Pubblica codice» dalla dashboard, mai «Pubblica DB».
+
+## Scelte del costruttore dopo la revisione (approvabili dall'autore)
+
+- **Windows, «Sblocca tutto»**: si riavvia **l'intera app** come amministratore (come fa
+  Process Explorer), non solo il programma di supporto. Un processo avviato con «Esegui come
+  amministratore» non può passare i dati all'app tramite stdout, e un canale apposito tra app
+  normale e aiutante elevato è più fragile e più rischioso. Prima del riavvio si salvano
+  sezione aperta e filtri, che vengono ripresi. La pagina resta in sandbox anche così.
+- **PawnIO (temperatura CPU su Windows)**: nella prima versione **non si include e non si
+  installa da soli**. L'app riconosce se è presente; se manca, spiega a cosa serve e apre la
+  pagina ufficiale per installarlo. Senza PawnIO tutto il resto funziona; la temperatura della
+  CPU mostra «non disponibile: serve PawnIO» con il pulsante. Si potrà integrare più avanti.
+- **Mac, privilegi**: processo `lsof` avviato una volta per sessione con
+  `osascript … with administrator privileges` e tenuto vivo, che scrive l'elenco a intervalli;
+  niente SMJobBless/demone (richiederebbero una firma vera).
+- **Mac di riferimento**: Apple M6, macOS 27.2.1 (il Mac dell'autore, dove si sviluppa).
+  Ciò che su questo Mac non si riesce a leggere resta «non disponibile»; il tempo dedicato
+  ai sensori privati è limitato a provarli, non a ricostruirli.
+- **Archivi DB-IP**: scaricati da uno script di build (in CI a ogni rilascio e in locale), non
+  salvati nel repository; un controllo fa fallire la build se mancano. Le liste di IP che
+  richiedono una chiave o vietano l'uso si scartano.
+- **Programmi di supporto**: quello Mac compilato universale con `swiftc` sul Mac e su
+  Actions, firmato ad hoc dentro il pacchetto insieme all'app; quello Windows (.NET, scelto
+  il target con cui gira su Windows 10/11 senza installare altro) compilato su Actions.
+- **Pubblicazione**: il repository privato `xtremepc/xtreme-monitor` lo crea Claude (come per
+  la radio, su autorizzazione già data); il .dmg si costruisce sul Mac, i pacchetti Windows su
+  Actions; i file vanno nel sito locale e l'autore preme «Pubblica codice» dalla dashboard,
+  poi Claude verifica la produzione.
