@@ -37,3 +37,47 @@
     **Copia inclusa: sì** (`data/lists/ipsum-5.txt`), più aggiornamento a runtime.
   - **Deviazione accettata:** Spamhaus DROP, Tor e Feodo sono solo a runtime per ragioni di licenza o di qualità del dato;
     al primo avvio senza rete è quindi disponibile solo la lista inclusa (IPsum 5).
+
+## Sensori (programmi di supporto)
+
+Temperature, GPU e ventole arrivano da un piccolo programma separato che scrive una riga JSON ogni 2 s
+(`src/main/sensors.js` lo avvia, lo riavvia al massimo 3 volte in 5 minuti e calcola cosa manca e perché).
+Si compila con `npm run build:helpers` in `helpers/bin/` (non versionata): sul Mac il programma Mac, su Windows
+quello Windows. Senza programma l'app funziona lo stesso e i sensori risultano «non disponibili».
+Con `XM_LOG_SENSORS=1 npm start` il terminale mostra cosa arriva.
+
+### Mac (`helpers/mac/sensors.swift`)
+
+Swift, universale (arm64 + x86_64, macOS 12+), nessuna password. Usa interfacce private di macOS caricate al volo:
+se una manca il valore si omette. Provato il 28/12/2026 su **Apple M6 (Mac18,1), macOS 27.2.1**
+(provato anche il ramo x86_64 con Rosetta). `helpers/bin/xm-sensors --probe` stampa in chiaro cosa si legge.
+
+| Dato | Fonte | Su M6 / macOS 27.2.1 |
+| --- | --- | --- |
+| Temperature (47 sensori) | IOHID, eventi di temperatura | **sì**: `PMU tdie*`/`PMU2 tdie*` (CPU), `PMU tdev*`, `PMU tcal` (altro), `gas gauge battery` (batteria), `NAND CH0 temp` (SSD) |
+| Temperatura CPU | il più caldo dei sensori `tdie` | **sì** |
+| Temperatura GPU | SMC, chiavi `Tg…` (18 chiavi valide) | **sì** (il più caldo); l'IOHID non ha sensori con «GPU» nel nome |
+| Nome GPU, memoria GPU in uso | IORegistry `AGXAccelerator` (`model`, `In use system memory`) | **sì** («Apple M6», 12 core); totale: non esiste (memoria unificata) |
+| Uso GPU | IORegistry `Device Utilization %` | **sì** |
+| Uso GPU (residenza attiva) | IOReport `GPU Stats`/`GPUPH` | funziona, ma conta anche la GPU accesa al minimo (stato P1): ~60–75% a riposo contro ~30% del driver, quindi è solo la riserva |
+| Consumo GPU | IOReport `Energy Model`/`GPU Energy` | **sì** (0,3–0,5 W a riposo) |
+| Consumo CPU | IOReport `Energy Model` | **no**: su M6 il gruppo espone solo `GPU Energy`, `PCIe Port*`, `apciec*` |
+| Frequenze CPU, frequenza GPU | IOReport + tabelle `pmgr` | **no** (non tentato: richiede tabelle non documentate) |
+| Ventole | SMC `FNum`, `F0Ac` | **sì**: 1 ventola (0 giri/min a riposo) |
+| Salute SSD | — | **no** (servirebbe SMART con privilegi) |
+
+### Windows (`helpers/win/SensorHelper`)
+
+C# con [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) **0.9.6** (MPL 2.0),
+target **net472**: .NET Framework 4.7.2+ è già incluso in Windows 10 (1803+) e 11, quindi non serve installare nulla.
+Si pubblica in `helpers/bin/xm-sensors.exe` con le DLL accanto (compilato su GitHub Actions; sul Mac solo `dotnet build`).
+Gruppi attivi: CPU, GPU, dischi, scheda madre, batteria (non la RAM).
+
+- **Driver:** mai WinRing0. Verifica del 28/12/2026 sul pacchetto 0.9.6 e sulle dipendenze ripristinate: nessuna
+  occorrenza di «WinRing0» in `LibreHardwareMonitorLib.dll` (testo ASCII e UTF-16), nessun file `.sys`, nessun
+  eseguibile o archivio gzip incorporato; il driver usato è PawnIO (`\\?\GLOBALROOT\Device\PawnIO`, moduli `.bin`
+  di PawnIO come risorse). La dipendenza `RAMSPDToolkit-NDD` («no driver distribution») contiene solo
+  un'interfaccia di codice per WinRing0, nessun driver; la usa solo il gruppo RAM, che resta spento.
+- **PawnIO:** rilevato dal registro (`HKLM\SYSTEM\CurrentControlSet\Services\PawnIO` o
+  `...\Uninstall\PawnIO`) e riportato nella riga `hello` (`caps` contiene `pawnio`). Senza amministratore la
+  temperatura della CPU manca con motivo `needs_admin`; da amministratore senza PawnIO con `needs_pawnio`.

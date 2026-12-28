@@ -6,7 +6,9 @@ const { resolveDataDir } = require('./paths');
 
 const si = require('systeminformation');
 const { Reader } = require('mmdb-lib');
-const { registerAppIpc, isHttps } = require('./ipc');
+const { registerAppIpc, isHttps, isElevated } = require('./ipc');
+const { createSensors, resolveHelperPath } = require('./sensors');
+const childProcess = require('node:child_process');
 const { createPerf } = require('./perf');
 const { createScheduler } = require('./scheduler');
 const { createProcs } = require('./procs');
@@ -82,7 +84,7 @@ function isBlockedShortcut(input) {
 }
 
 // Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
-function attachScheduler(win, procs, conns, enricher) {
+function attachScheduler(win, procs, conns, enricher, sensors) {
   const perf = createPerf({ si });
   // Ultimo conteggio connessioni per pid (dal task conns), applicato ai processi prima dell'invio.
   let connCounts = new Map();
@@ -117,6 +119,10 @@ function attachScheduler(win, procs, conns, enricher) {
           return out;
         },
       },
+      // Sensori: ogni 2 s dall'ultima riga del programma di supporto; nessun invio a finestra nascosta.
+      // Il programma resta acceso anche a finestra nascosta: costa pochissimo (una lettura ogni 2 s) e
+      // sospenderlo farebbe scattare il controllo del silenzio (10 s) con riavvii inutili.
+      sensors: { everyMs: 2000, hiddenEveryMs: null, channel: 'xm:sensors', run: () => sensors.latest() },
     },
     send,
   });
@@ -129,7 +135,7 @@ function attachScheduler(win, procs, conns, enricher) {
   scheduler.start();
 }
 
-function createWindow(procs, conns, enricher) {
+function createWindow(procs, conns, enricher, sensors) {
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -157,9 +163,35 @@ function createWindow(procs, conns, enricher) {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
-  attachScheduler(win, procs, conns, enricher);
+  attachScheduler(win, procs, conns, enricher, sensors);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
+}
+
+// Avvia il programma di supporto dei sensori. XM_LOG_SENSORS=1 scrive nel terminale cosa arriva.
+function startSensors() {
+  const verbose = process.env.XM_LOG_SENSORS === '1';
+  const log = verbose ? (m) => console.log(`[xm] ${m}`) : () => {};
+  const sensors = createSensors({
+    spawn: childProcess.spawn,
+    helperPath: resolveHelperPath({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appRoot: path.join(__dirname, '..', '..'),
+      platform: process.platform,
+    }),
+    platform: process.platform,
+    log,
+  });
+  if (verbose) {
+    sensors.onUpdate((s) => log(`sensori: cpu ${s.cpu.tempC} °C, gpu ${JSON.stringify(s.gpus[0] || null)}, `
+      + `${s.temps.length} temperature, mancano ${s.missing.map((m) => `${m.what}:${m.why}`).join(' ')}`));
+  }
+  sensors.start();
+  // Privilegi (Windows: `net session`) in sottofondo, per non ritardare la finestra.
+  isElevated().then((v) => sensors.setElevated(v)).catch(() => {});
+  app.on('will-quit', () => sensors.stop());
+  return sensors;
 }
 
 function start() {
@@ -208,9 +240,11 @@ function start() {
       selfPid: process.pid, selfDir: path.dirname(process.execPath) });
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    createWindow(procs, conns, enricher);
+    // Sensori dal programma di supporto, avviato una volta per tutta la vita dell'app.
+    const sensors = startSensors();
+    createWindow(procs, conns, enricher, sensors);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns, enricher);
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns, enricher, sensors);
     });
   });
 

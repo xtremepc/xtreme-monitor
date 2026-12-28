@@ -5,6 +5,7 @@
   "scripts": {
     "build:renderer": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs",
+    "build:helpers": "node scripts/build-helpers.mjs",
     "start": "npm run build && electron .",
     "test": "vitest run",
     "fetch-geo": "node scripts/fetch-geo.mjs",
