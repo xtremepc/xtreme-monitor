@@ -22,7 +22,7 @@ async function setSize(app, w, h) {
 
 async function shoot(platform) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'xm-shots-'));
-  fs.writeFileSync(path.join(userData, 'prefs.json'), JSON.stringify({ language: LANG, lastView: 'overview' }));
+  fs.writeFileSync(path.join(userData, 'prefs-fake.json'), JSON.stringify({ language: LANG, lastView: 'overview' }));
   const env = { ...process.env, XM_FAKE_DATA: '1', XM_FAKE_PLATFORM: platform, XM_USER_DATA: userData };
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await electron.launch({ args: [ROOT], env });
@@ -71,7 +71,7 @@ async function shoot(platform) {
     // Sblocca tutto → «Tutto sbloccato»
     await page.click('#unlock');
     await page.waitForFunction(() => document.querySelector('#unlocked:not([hidden])'), null, { polling: 100 });
-    await page.click('[data-view="processes"]');
+    await page.click('[data-nav="processes"]');
     await page.waitForTimeout(300);
     await page.screenshot({ path: p('segnaposto') });
     // La pagina non deve aver chiesto nulla alla rete (solo file locali).

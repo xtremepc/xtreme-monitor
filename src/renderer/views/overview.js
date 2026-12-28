@@ -305,7 +305,19 @@ function renderPanel(state) {
   S.panelKey = key;
 
   const P = S.M.panel;
+  // Il contenuto si ricostruisce, ma chi lo sta leggendo non deve accorgersene: si tengono fuoco e scorrimento.
+  const hadFocus = P.contains(document.activeElement);
+  const scroll = P.scrollTop;
   P.replaceChildren();
+  try {
+    fillPanel(P, { t, lang, code, conns, pt, rows, procs });
+  } finally {
+    P.scrollTop = scroll;
+    if (hadFocus) { const c = P.querySelector('.panel-close'); if (c) c.focus(); }
+  }
+}
+
+function fillPanel(P, { t, lang, code, conns, pt, rows, procs }) {
   const head = h('div', 'panel-head');
   const title = h('h3', 'panel-title', countryName(code, lang));
   const close = h('button', 'panel-close icon-btn');
@@ -379,7 +391,8 @@ function renderAlerts(state) {
     const country = countryOfPid(state, a.pid);
     return { a, p, country, text: alertSummary(t, a, { lang, country }), name: procName(t, p, a.pid) };
   });
-  const key = JSON.stringify([lang, items.map((i) => [i.a.pid, i.a.level, i.text, i.name, Boolean(i.p && i.p.protected)])]);
+  const more = list.length - items.length;
+  const key = JSON.stringify([lang, more, items.map((i) => [i.a.pid, i.a.level, i.text, i.name, Boolean(i.p && i.p.protected)])]);
   if (key === S.alertsKey) return;
   S.alertsKey = key;
   A.replaceChildren();
@@ -423,6 +436,14 @@ function renderAlerts(state) {
     }
     card.append(body, btn);
     A.append(card);
+  }
+  // Altri avvisi oltre i 2 mostrati: collegamento alla vista Processi.
+  if (more > 0) {
+    const link = h('button', 'alerts-more');
+    link.type = 'button';
+    link.append(h('span', null, t('alerts.more', { n: fmtCount(more) })), icon('chevron'));
+    link.addEventListener('click', () => S.ctx.navigate('processes'));
+    A.append(link);
   }
 }
 

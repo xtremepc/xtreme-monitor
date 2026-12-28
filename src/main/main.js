@@ -237,7 +237,8 @@ function startSensors(elevator) {
 function startFake() {
   const want = process.env.XM_FAKE_PLATFORM;
   const fake = createFake({ platform: want === 'win' || want === 'mac' ? want : (process.platform === 'win32' ? 'win' : 'mac') });
-  const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
+  // Preferenze a parte: le prove con i dati finti non toccano mai quelle vere.
+  const store = createStore(path.join(app.getPath('userData'), 'prefs-fake.json'));
   registerAppIpc({
     procs: { icon: fake.icon },
     elevator: fake.elevator,
@@ -265,7 +266,8 @@ function start() {
 
   app.whenReady().then(() => {
     setupMenu();
-    if (process.env.XM_FAKE_DATA === '1') { startFake(); return; }
+    // Dati finti solo in sviluppo: l'app impacchettata li ignora.
+    if (!app.isPackaged && process.env.XM_FAKE_DATA === '1') { startFake(); return; }
     const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o) });
     const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
     let sensors = null;

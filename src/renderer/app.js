@@ -87,7 +87,7 @@ async function start() {
   }
   unlockBtn.addEventListener('click', unlock);
 
-  const navItems = [...document.querySelectorAll('[data-view]')];
+  const navItems = [...document.querySelectorAll('[data-nav]')];
   const ctx = {
     t, lang: i18n.lang, xm, platform, toast, unlock,
     home: systemHome(info.region),
@@ -112,13 +112,13 @@ async function start() {
     },
     onChange: (name) => {
       for (const b of navItems) {
-        if (b.dataset.view === name) b.setAttribute('aria-current', 'page');
+        if (b.dataset.nav === name) b.setAttribute('aria-current', 'page');
         else b.removeAttribute('aria-current');
       }
       if (SAVED_VIEWS.includes(name)) xm.store.set({ lastView: name }).catch(() => {});
     },
   });
-  for (const b of navItems) b.addEventListener('click', () => router.show(b.dataset.view));
+  for (const b of navItems) b.addEventListener('click', () => router.show(b.dataset.nav));
 
   for (const ch of CHANNELS) {
     xm.on(ch, (data) => {

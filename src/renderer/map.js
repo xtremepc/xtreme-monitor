@@ -10,19 +10,15 @@ export function project(lon, lat) {
   return [(lon + 180) * K, Y0 - lat * K];
 }
 
-// Motivi che riguardano una sola connessione: non si estendono agli altri paesi del processo.
-const CONN_CODES = new Set(['listed_ip', 'tor_exit', 'suspicious_port']);
-const LEVEL_OF = {
-  listed_ip: 2, fake_system_name: 2, unsigned_temp_internet: 2,
-  remote_access_active: 1, unsigned_internet: 1, suspicious_port: 1, tor_exit: 1, public_listener_user_dir: 1,
-};
+// Motivi propri del processo che possono colorare le sue destinazioni (al massimo «da controllare»):
+// il rosso e l'impulso vengono SOLO da una prova sulla connessione (conn.risk.level === 2, es. IP in lista).
+// Un programma sospetto che parla con una CDN non deve far diventare sospetto il paese della CDN.
+// public_listener_user_dir riguarda chi si collega a noi, non le destinazioni: escluso.
+const OWN_CODES = new Set(['fake_system_name', 'unsigned_temp_internet', 'remote_access_active', 'unsigned_internet']);
 
-// Livello dei motivi propri del processo (controllo remoto, non firmato, nome falso...).
 function ownLevel(risk) {
   if (!risk || !Array.isArray(risk.reasons)) return 0;
-  let lv = 0;
-  for (const r of risk.reasons) if (r && !CONN_CODES.has(r.code)) lv = Math.max(lv, LEVEL_OF[r.code] || 0);
-  return lv;
+  return risk.reasons.some((r) => r && OWN_CODES.has(r.code)) ? 1 : 0;
 }
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -43,7 +39,7 @@ export function aggregateByCountry(conns, procs = null) {
       by.set(ip.countryCode, pt);
     }
     pt.count++;
-    const lv = Math.max((c.risk && c.risk.level) || 0, own.get(c.pid) || 0);
+    const lv = Math.max((c.risk && c.risk.level) || 0, Math.min(1, own.get(c.pid) || 0));
     if (lv > pt.level) pt.level = lv;
     if (c.pid !== null && c.pid !== undefined && !pt.pids.includes(c.pid)) pt.pids.push(c.pid);
   }

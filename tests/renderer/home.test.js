@@ -5,13 +5,13 @@ describe('homeCountry (Questo PC)', () => {
   it('usa la regione del sistema se c\'è', () => {
     expect(homeCountry({ region: 'IT', languages: ['en-US'], timeZone: 'America/New_York' })).toBe('IT');
   });
-  it('poi la regione della lingua', () => {
-    expect(homeCountry({ languages: ['it', 'de-CH'], timeZone: 'Europe/Rome' })).toBe('CH');
-    expect(homeCountry({ languages: ['pt-BR'] })).toBe('BR');
+  it('poi il fuso orario, prima delle lingue preferite', () => {
+    expect(homeCountry({ languages: ['it', 'de-CH'], timeZone: 'Europe/Rome' })).toBe('IT');
+    expect(homeCountry({ languages: ['en-US'], timeZone: 'Europe/London' })).toBe('GB');
   });
-  it('lingua senza regione → fuso orario', () => {
-    expect(homeCountry({ languages: ['it'], timeZone: 'Europe/Rome' })).toBe('IT');
-    expect(homeCountry({ languages: ['en'], timeZone: 'Europe/London' })).toBe('GB');
+  it('fuso sconosciuto → regione delle lingue preferite', () => {
+    expect(homeCountry({ languages: ['it', 'de-CH'], timeZone: 'Etc/UTC' })).toBe('CH');
+    expect(homeCountry({ languages: ['pt-BR'] })).toBe('BR');
   });
   it('niente di utile → regione probabile della lingua, poi null', () => {
     expect(homeCountry({ languages: ['it'], timeZone: 'Etc/UTC' })).toBe('IT');

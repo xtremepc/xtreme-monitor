@@ -51,6 +51,21 @@ describe('aggregateByCountry', () => {
     expect(aggregateByCountry([c], procs)[0].level).toBe(1);
   });
 
+  it('processo unsigned_temp → il paese della sua CDN è ocra, non rosso', () => {
+    const c = conn(1, ['IE', 53.18, -8.14]);
+    const procs = [{ pid: c.pid, risk: { level: 2, reasons: [{ code: 'unsigned_temp_internet', params: { folder: 'temp' } }] } }];
+    expect(aggregateByCountry([c], procs)[0].level).toBe(1);
+  });
+
+  it('rosso solo dalla prova sulla connessione; public_listener_user_dir non colora le destinazioni', () => {
+    const c = conn(1, COUNTRIES[0]);
+    const listener = [{ pid: c.pid, risk: { level: 1, reasons: [{ code: 'public_listener_user_dir', params: { port: 80 } }] } }];
+    expect(aggregateByCountry([c], listener)[0].level).toBe(0);
+    const fake = [{ pid: c.pid, risk: { level: 2, reasons: [{ code: 'fake_system_name', params: {} }] } }];
+    expect(aggregateByCountry([{ ...c, risk: { level: 2, reasons: [] } }], fake)[0].level).toBe(2);
+    expect(aggregateByCountry([c], fake)[0].level).toBe(1);
+  });
+
   it('un IP in lista colora solo il suo paese, non gli altri del processo', () => {
     const bad = conn(1, COUNTRIES[2], 2);
     const ok = { ...conn(6, COUNTRIES[0]), pid: bad.pid };
