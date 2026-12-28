@@ -1,0 +1,1 @@
+[{"Path":"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe","Description":"Google Chrome"},{"Path":"C:\\Windows\\System32\\svchost.exe","Description":"Host Process for Windows Services"},{"Path":"C:\\Tools\\mytool.exe","Description":null}]

@@ -1,0 +1,133 @@
+// Elenco dei processi (ProcInfo) con nomi comprensibili, icone e disco per processo.
+// conns, sign e protected sono segnaposto: li riempiono i task successivi (4, 7, 9).
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
+
+const BATCH = 25;           // percorsi per chiamata: resta sotto il limite della riga di comando
+const DISK_EVERY_MS = 4000; // disco per processo: una chiamata ogni 4 s
+const PS = ['-NoProfile', '-NonInteractive', '-EncodedCommand'];
+
+// -Command non passa i parametri come $args (li riunisce nel testo da interpretare), quindi i percorsi
+// viaggiano come dato: JSON in base64 dentro lo script codificato. Nessun percorso entra nel testo dello script.
+function encodeScript(script) {
+  return Buffer.from(script, 'utf16le').toString('base64');
+}
+
+function descriptionsScript(paths) {
+  const data = Buffer.from(JSON.stringify(paths), 'utf8').toString('base64');
+  return [
+    "$ErrorActionPreference='SilentlyContinue'",
+    `$paths = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${data}')) | ConvertFrom-Json`,
+    '$r = foreach ($p in $paths) { $d = $null; try { $d = (Get-Item -LiteralPath $p).VersionInfo.FileDescription } catch {}; [pscustomobject]@{ Path = $p; Description = $d } }',
+    'ConvertTo-Json -InputObject @($r) -Compress',
+  ].join('; ');
+}
+
+const DISK_SCRIPT = "$ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -InputObject @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Select-Object IDProcess, IODataBytesPersec) -Compress";
+
+function parseJsonList(stdout) {
+  try {
+    const v = JSON.parse(String(stdout || '').trim());
+    return Array.isArray(v) ? v : (v && typeof v === 'object' ? [v] : []);
+  } catch {
+    return [];
+  }
+}
+
+// Nome da mostrare: Windows = descrizione del file; Mac = nome del bundle .app; altrimenti il nome del file (senza .exe).
+function displayName(proc, { descriptions = {}, platform } = {}) {
+  const name = String(proc.name || '');
+  const p = str(proc.path);
+  if (platform === 'win32' && p) {
+    const d = str(descriptions[p]);
+    if (d) return d.trim();
+  }
+  if (platform === 'darwin' && p) {
+    const m = /\/([^/]+)\.app(?:\/|$)/.exec(p);
+    if (m) return m[1];
+  }
+  return name.replace(/\.exe$/i, '');
+}
+
+function createProcs({ si, run, platform, getFileIcon, now = Date.now }) {
+  const descriptions = {};       // percorso -> descrizione | null (chiesta una sola volta)
+  const icons = new Map();       // percorso -> data URL | null
+  let disk = new Map();          // pid -> byte/s
+  let diskAt = null;
+
+  async function loadDescriptions(paths) {
+    const fresh = [...new Set(paths)].filter((p) => !(p in descriptions));
+    for (let i = 0; i < fresh.length; i += BATCH) {
+      const batch = fresh.slice(i, i + BATCH);
+      for (const p of batch) descriptions[p] = null; // anche in caso di errore non si richiede ogni 2 s
+      const r = await run('powershell', [...PS, encodeScript(descriptionsScript(batch))], { timeout: 15000 });
+      if (!r.ok) continue;
+      for (const e of parseJsonList(r.stdout)) {
+        if (e && typeof e.Path === 'string' && batch.includes(e.Path)) descriptions[e.Path] = str(e.Description);
+      }
+    }
+  }
+
+  async function loadDisk() {
+    const t = now();
+    if (diskAt !== null && t - diskAt < DISK_EVERY_MS) return;
+    diskAt = t;
+    const r = await run('powershell', [...PS, encodeScript(DISK_SCRIPT)], { timeout: 15000 });
+    if (!r.ok) return; // si tiene l'ultimo valore noto
+    const m = new Map();
+    for (const e of parseJsonList(r.stdout)) {
+      const pid = num(e && e.IDProcess);
+      const b = num(e && e.IODataBytesPersec);
+      if (pid !== null && b !== null) m.set(pid, b);
+    }
+    disk = m;
+  }
+
+  async function list() {
+    const res = await si.processes();
+    const rows = (res && Array.isArray(res.list)) ? res.list : [];
+    if (platform === 'win32') {
+      await loadDescriptions(rows.map((p) => str(p.path)).filter(Boolean));
+      await loadDisk();
+    }
+    return rows.map((p) => {
+      const path = str(p.path);
+      const rss = num(p.memRss);
+      const started = Date.parse(String(p.started || '').replace(' ', 'T'));
+      const pid = num(p.pid);
+      return {
+        pid,
+        ppid: num(p.parentPid),
+        name: String(p.name || ''),
+        displayName: displayName({ name: p.name, path }, { descriptions, platform }),
+        path,
+        user: str(p.user),
+        cpu: num(p.cpu) ?? 0,
+        memBytes: rss === null ? 0 : rss * 1024, // si dà memRss in KB
+        diskSec: platform === 'win32' && disk.has(pid) ? disk.get(pid) : null,
+        startTime: Number.isFinite(started) ? started : null,
+        conns: 0,
+        sign: null,
+        protected: false,
+      };
+    });
+  }
+
+  async function icon(path) {
+    if (!str(path)) return null;
+    if (icons.has(path)) return icons.get(path);
+    let url = null;
+    try {
+      const img = await getFileIcon(path, { size: 'small' });
+      url = img && typeof img.toDataURL === 'function' ? img.toDataURL() : null;
+    } catch {
+      url = null;
+    }
+    icons.set(path, url);
+    return url;
+  }
+
+  return { list, icon };
+}
+
+module.exports = { createProcs, displayName };

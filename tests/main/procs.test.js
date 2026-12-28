@@ -1,0 +1,100 @@
+import { describe, it, expect } from 'vitest';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+const require = createRequire(import.meta.url);
+const { createProcs, displayName } = require('../../src/main/procs.js');
+
+const WIN_DESC = fs.readFileSync(new URL('../fixtures/win-descriptions.txt', import.meta.url), 'utf8');
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+
+const fakeSi = (list) => ({ processes: async () => ({ list }) });
+const proc = (over = {}) => ({ pid: 10, parentPid: 1, name: 'chrome.exe', path: CHROME, user: 'carlo', cpu: 1.5, memRss: 2048, started: '2026-12-28 10:00:00', ...over });
+
+function fakeRun(calls) {
+  return async (cmd, args) => {
+    calls.push({ cmd, args });
+    const enc = args.includes('-EncodedCommand');
+    const text = enc ? Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le') : '';
+    if (/Win32_PerfFormattedData/.test(text)) {
+      return { ok: true, stdout: JSON.stringify([{ IDProcess: 10, IODataBytesPersec: 5000 }]), stderr: '', code: 0, timedOut: false };
+    }
+    return { ok: true, stdout: WIN_DESC, stderr: '', code: 0, timedOut: false };
+  };
+}
+
+describe('displayName', () => {
+  it('nome comprensibile Windows dalla descrizione del file', () => {
+    const p = { name: 'chrome.exe', path: CHROME };
+    expect(displayName(p, { descriptions: { [CHROME]: 'Google Chrome' }, platform: 'win32' })).toBe('Google Chrome');
+  });
+  it('Mac: nome dal bundle .app nel percorso', () => {
+    const p = { name: 'Spotify', path: '/Applications/Spotify.app/Contents/MacOS/Spotify' };
+    expect(displayName(p, { descriptions: {}, platform: 'darwin' })).toBe('Spotify');
+  });
+  it('senza descrizione resta il nome del file senza .exe', () => {
+    expect(displayName({ name: 'mytool.exe', path: 'C:\\Tools\\mytool.exe' }, { descriptions: {}, platform: 'win32' })).toBe('mytool');
+    expect(displayName({ name: 'x.exe', path: null }, { descriptions: {}, platform: 'win32' })).toBe('x');
+  });
+});
+
+describe('procs.list', () => {
+  it('le descrizioni sono chieste una volta per percorso (cache)', async () => {
+    const calls = [];
+    const procs = createProcs({ si: fakeSi([proc(), proc({ pid: 11 })]), run: fakeRun(calls), platform: 'win32', getFileIcon: async () => null, now: () => 0 });
+    const a = await procs.list();
+    await procs.list();
+    const descCalls = calls.filter((c) => !Buffer.from(c.args[c.args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le').includes('Win32_Perf'));
+    expect(descCalls.length).toBe(1);
+    expect(a[0].displayName).toBe('Google Chrome');
+    expect(a[0]).toMatchObject({ pid: 10, ppid: 1, memBytes: 2048 * 1024, conns: 0, sign: null, protected: false, diskSec: 5000 });
+    expect(a[1].diskSec).toBeNull();
+  });
+  it('percorso con caratteri speciali non finisce nel testo dello script', async () => {
+    const calls = [];
+    const evil = "C:\\a'; Remove-Item x; '\\b.exe";
+    const procs = createProcs({ si: fakeSi([proc({ path: evil })]), run: fakeRun(calls), platform: 'win32', getFileIcon: async () => null, now: () => 0 });
+    await procs.list();
+    for (const c of calls) {
+      const text = Buffer.from(c.args[c.args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+      expect(text).not.toContain('Remove-Item');
+    }
+  });
+  it('percorso mancante → path:null, nessun errore', async () => {
+    const calls = [];
+    const procs = createProcs({ si: fakeSi([proc({ pid: 4, name: 'System', path: '', user: '' })]), run: fakeRun(calls), platform: 'win32', getFileIcon: async () => null, now: () => 0 });
+    const [p] = await procs.list();
+    expect(p.path).toBeNull();
+    expect(p.user).toBeNull();
+    expect(p.displayName).toBe('System');
+  });
+  it('Mac: diskSec null e nessuna chiamata a PowerShell', async () => {
+    const calls = [];
+    const procs = createProcs({ si: fakeSi([proc({ name: 'Spotify', path: '/Applications/Spotify.app/Contents/MacOS/Spotify' })]), run: fakeRun(calls), platform: 'darwin', getFileIcon: async () => null, now: () => 0 });
+    const [p] = await procs.list();
+    expect(calls.length).toBe(0);
+    expect(p.diskSec).toBeNull();
+    expect(p.displayName).toBe('Spotify');
+  });
+  it('disco ogni 4 s: una sola chiamata nell\'intervallo', async () => {
+    const calls = [];
+    let t = 0;
+    const procs = createProcs({ si: fakeSi([proc({ path: null })]), run: fakeRun(calls), platform: 'win32', getFileIcon: async () => null, now: () => t });
+    await procs.list(); t = 2000; await procs.list();
+    expect(calls.length).toBe(1);
+    t = 4100; await procs.list();
+    expect(calls.length).toBe(2);
+  });
+});
+
+describe('procs.icon', () => {
+  it('data URL in cache, null su errore o percorso nullo', async () => {
+    let n = 0;
+    const getFileIcon = async (p) => { n++; if (p === 'bad') throw new Error('x'); return { toDataURL: () => 'data:image/png;base64,AA' }; };
+    const procs = createProcs({ si: fakeSi([]), run: fakeRun([]), platform: 'win32', getFileIcon });
+    expect(await procs.icon('a')).toBe('data:image/png;base64,AA');
+    expect(await procs.icon('a')).toBe('data:image/png;base64,AA');
+    expect(n).toBe(1);
+    expect(await procs.icon('bad')).toBeNull();
+    expect(await procs.icon(null)).toBeNull();
+  });
+});

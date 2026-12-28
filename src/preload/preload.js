@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('xm', {
   app: {
     info: () => call('app:info'),
   },
+  procs: {
+    icon: (path) => call('procs:icon', path),
+  },
   openExternal: (url) => call('openExternal', url),
   // Eventi dal processo principale; restituisce la funzione per annullare l'iscrizione.
   on: (channel, cb) => {

@@ -6,6 +6,8 @@ const si = require('systeminformation');
 const { registerAppIpc, isHttps } = require('./ipc');
 const { createPerf } = require('./perf');
 const { createScheduler } = require('./scheduler');
+const { createProcs } = require('./procs');
+const { run } = require('./run');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -72,7 +74,7 @@ function isBlockedShortcut(input) {
 }
 
 // Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
-function attachScheduler(win) {
+function attachScheduler(win, procs) {
   const perf = createPerf({ si });
   const send = (channel, data) => {
     if (!win.isDestroyed()) win.webContents.send(channel, data);
@@ -80,6 +82,8 @@ function attachScheduler(win) {
   const scheduler = createScheduler({
     tasks: {
       perf: { everyMs: 1000, hiddenEveryMs: 5000, channel: 'xm:perf', run: () => perf.sample() },
+      // Processi: ogni 2 s, nessun invio a finestra nascosta.
+      procs: { everyMs: 2000, hiddenEveryMs: null, channel: 'xm:procs', run: () => procs.list() },
     },
     send,
   });
@@ -92,7 +96,7 @@ function attachScheduler(win) {
   scheduler.start();
 }
 
-function createWindow() {
+function createWindow(procs) {
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -120,7 +124,7 @@ function createWindow() {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
-  attachScheduler(win);
+  attachScheduler(win, procs);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
 }
@@ -136,12 +140,13 @@ function start() {
 
   app.whenReady().then(() => {
     setupMenu();
-    registerAppIpc();
+    const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o) });
+    registerAppIpc({ procs });
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    createWindow();
+    createWindow(procs);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs);
     });
   });
 

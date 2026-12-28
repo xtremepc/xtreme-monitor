@@ -26,7 +26,7 @@ async function isElevated() {
   return r.ok && r.code === 0;
 }
 
-function registerAppIpc() {
+function registerAppIpc({ procs } = {}) {
   const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
   registerIpc({
     'store:get': () => store.get(),
@@ -37,6 +37,7 @@ function registerAppIpc() {
       platform: process.platform,
       elevated: await isElevated(),
     }),
+    'procs:icon': (p) => (procs && typeof p === 'string' ? procs.icon(p) : null),
     openExternal: async (url) => {
       if (typeof url !== 'string' || !isHttps(url)) return false;
       await shell.openExternal(url);
