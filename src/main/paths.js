@@ -16,13 +16,13 @@ function isWritable(dir) {
   }
 }
 
-// XM_USER_DATA (solo per i test) vince su tutto.
+// XM_USER_DATA (solo per i test) vince su tutto, ma solo nell'app non impacchettata: nel pacchetto si ignora.
 // Windows impacchettato: cartella dati accanto all'exe (portable singolo: accanto all'exe originale).
 // Se non scrivibile, in sviluppo o su Mac: cartella dati standard dell'app.
 function resolveDataDir({
   platform, isPackaged, env, execPath, defaultUserData, isWritable: canWrite = isWritable,
 }) {
-  if (env.XM_USER_DATA) return env.XM_USER_DATA;
+  if (env.XM_USER_DATA && !isPackaged) return env.XM_USER_DATA;
   if (platform !== 'win32' || !isPackaged) return defaultUserData;
   const p = path.win32;
   const base = env.PORTABLE_EXECUTABLE_DIR || p.dirname(execPath);

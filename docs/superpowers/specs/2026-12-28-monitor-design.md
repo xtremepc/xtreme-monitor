@@ -114,7 +114,7 @@ se ne intende (l'autore, un tecnico).
 - Azioni: **mostrare e chiudere processi** (come il Task Manager). Niente firewall.
 - GPU (uso, temperatura, memoria) e **più informazioni possibili**.
 - Repository **GitHub privato**; **licenza** come quella della radio, adattata; pubblicazione
-  sulla pagina **Download di xtremepc.it** come la radio, tramite dashboard.xtreme.local.
+  sulla pagina **Download di xtremepc.it** come la radio, dalla dashboard del sito.
 - Grafica: impaginazione della proposta **A (Sala radar)** con i colori della **C
   (Sintonia)**, **barra laterale scura**, accento nel **rosso del logo XTREMELAB**.
 

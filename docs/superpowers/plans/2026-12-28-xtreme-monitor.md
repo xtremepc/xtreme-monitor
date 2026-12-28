@@ -593,5 +593,5 @@ SensorSnap  = { source:'lhm'|'mac'|null, cpu:{ tempC|null, powerW|null, clocksMH
   - file `XtremeMonitor-0.1.0-Windows.zip` e `XtremeMonitor-0.1.0-Mac.dmg` (universale) in `storage/download/xtreme-monitor/` con suffisso `.dl`;
   - icona 256×256;
   - cartella `monitor/`.
-- [ ] **Step 4: Verifica locale** su `http://xtremepc.local:8888/download`: scheda impaginata come le altre, download corretti, `monitor/version.json` 200 e `composer.json` ancora 403. Poi commit nel repository del sito.
+- [ ] **Step 4: Verifica locale** sul sito in locale (pagina /download): scheda impaginata come le altre, download corretti, `monitor/version.json` 200 e `composer.json` ancora 403. Poi commit nel repository del sito.
 - [ ] **Step 5: Pubblicazione.** Si chiede all'autore di premere «Pubblica codice» nella dashboard (mai «Pubblica DB»). Poi si verifica la produzione con lo stesso metodo usato per la radio: User-Agent «bot» che non conta i download, checksum dei file scaricati, `version.json`.

@@ -1,7 +1,7 @@
 name: Pacchetti
 
 # Pacchetti di Xtreme Monitor: zip e portable per Windows, .dmg (arm64, x64, universale) per Mac.
-# Gli archivi DB-IP e le liste si scaricano a ogni build (non sono nel repository); il programma di
+# Gli archivi DB-IP (in cache per mese) e le liste si scaricano in build (non sono nel repository); il programma di
 # supporto si compila sul sistema giusto. scripts/check-dist.mjs (predist:win|mac) ferma la build se manca qualcosa.
 on:
   push:
@@ -25,6 +25,14 @@ jobs:
         with:
           dotnet-version: 8.x
       - run: npm ci
+      # Archivi DB-IP in cache per mese: fetch-geo non riscarica se ci sono già, si aprono e sono del mese corrente.
+      - id: month
+        shell: bash
+        run: echo "ym=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: data/geo
+          key: dbip-${{ runner.os }}-${{ steps.month.outputs.ym }}
       - run: npm run fetch-geo
       - run: npm run fetch-lists
       # dotnet publish → helpers/bin/xm-sensors.exe con le DLL accanto (scripts/build-helpers.mjs su win32)
@@ -52,6 +60,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Archivi DB-IP in cache per mese: fetch-geo non riscarica se ci sono già, si aprono e sono del mese corrente.
+      - id: month
+        shell: bash
+        run: echo "ym=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: data/geo
+          key: dbip-${{ runner.os }}-${{ steps.month.outputs.ym }}
       - run: npm run fetch-geo
       - run: npm run fetch-lists
       # swiftc arm64 + x86_64, poi lipo → helpers/bin/xm-sensors universale

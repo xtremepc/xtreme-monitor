@@ -85,7 +85,8 @@ win:
     # Licenze delle librerie del programma di supporto (LibreHardwareMonitorLib MPL-2.0, HidSharp Apache-2.0).
     - from: helpers/win/licenses
       to: helpers
-  # La licenza d'uso e le note di terze parti accanto a Xtreme Monitor.exe (nello zip e nella cartella del portable).
+  # La licenza d'uso e le note di terze parti accanto a Xtreme Monitor.exe nello zip. Nel portable finiscono
+  # nella cartella temporanea in cui si estrae: lì si leggono dall'app (Impostazioni e informazioni).
   extraFiles:
     - from: LICENZA.txt
       to: LICENZA.txt

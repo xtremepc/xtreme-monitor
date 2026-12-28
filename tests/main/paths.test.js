@@ -21,10 +21,16 @@ test('mac: cartella dati standard', () => {
 test('windows non impacchettato (sviluppo): cartella dati standard, non dentro electron', () => {
   expect(resolveDataDir({ ...W, isPackaged: false, env: {}, isWritable: () => true })).toBe(W.defaultUserData);
 });
-test('XM_USER_DATA (test): vince su tutto', () => {
-  expect(resolveDataDir({ ...W, env: { XM_USER_DATA: 'C:\\Temp\\xr' }, isWritable: () => true })).toBe('C:\\Temp\\xr');
+test('XM_USER_DATA (test): vince su tutto nell\'app non impacchettata', () => {
+  expect(resolveDataDir({ ...W, isPackaged: false, env: { XM_USER_DATA: 'C:\\Temp\\xr' }, isWritable: () => true })).toBe('C:\\Temp\\xr');
   expect(resolveDataDir({ platform: 'darwin', isPackaged: false, env: { XM_USER_DATA: '/tmp/xr' }, execPath: '/x',
     defaultUserData: '/d', isWritable: () => true })).toBe('/tmp/xr');
+});
+
+test('XM_USER_DATA ignorata nell\'app impacchettata', () => {
+  expect(resolveDataDir({ ...W, env: { XM_USER_DATA: 'C:\\Temp\\xr' }, isWritable: () => true })).toBe('D:\\XM\\XtremeMonitor-dati');
+  expect(resolveDataDir({ platform: 'darwin', isPackaged: true, env: { XM_USER_DATA: '/tmp/xr' }, execPath: '/x',
+    defaultUserData: '/d', isWritable: () => true })).toBe('/d');
 });
 
 test('dati inclusi: nel pacchetto in Resources/data, in sviluppo in data/ del progetto', async () => {

@@ -17,7 +17,13 @@ export function dbipUrl(kind, month) {
   return `https://download.db-ip.com/free/dbip-${kind}-lite-${month}.mmdb.gz`;
 }
 
-// Scarica e decomprime l'archivio `kind` (country | asn). Un 404 passa al mese dopo; ogni altro errore HTTP
+// Il download serve se il file manca, non si apre o è di un mese diverso da quello corrente
+// (anche il precedente preso a inizio mese: alla prossima build si riprova il mese nuovo).
+export function needsDownload({ fileOk, month, now }) {
+  return !(fileOk && month === ym(now));
+}
+
+// Scarica e decomprime l'archivio `kind` (country | asn) → { buf, month }. Un 404 passa al mese dopo; ogni altro errore HTTP
 // ferma tutto (meglio fallire che costruire un pacchetto senza dati).
 export async function downloadDbip(kind, { fetch = globalThis.fetch, now = new Date(), log = console.log } = {}) {
   for (const month of dbipMonths(now)) {
@@ -26,7 +32,7 @@ export async function downloadDbip(kind, { fetch = globalThis.fetch, now = new D
     if (res.status === 404) { log(`non ancora pubblicato: ${url}`); continue; }
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     log(`scaricato ${url}`);
-    return zlib.gunzipSync(Buffer.from(await res.arrayBuffer()));
+    return { buf: zlib.gunzipSync(Buffer.from(await res.arrayBuffer())), month };
   }
   throw new Error(`archivio ${kind} non trovato (mese corrente e precedente)`);
 }

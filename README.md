@@ -33,7 +33,7 @@ Servono Node.js 22; sul Mac gli strumenti di Xcode (`swiftc`, `lipo`); su Window
 
 ```sh
 npm ci
-npm run fetch-geo      # archivi DB-IP Lite in data/geo (mese corrente, o il precedente a inizio mese)
+npm run fetch-geo      # archivi DB-IP Lite in data/geo (mese corrente, o il precedente a inizio mese; non riscarica se aggiornati)
 npm run fetch-lists    # copia inclusa delle liste di IP in data/lists
 npm run build-helpers  # programma dei sensori in helpers/bin (Mac: swiftc + lipo; Windows: dotnet publish)
 npm run dist           # pacchetti della piattaforma corrente in release/
@@ -45,7 +45,8 @@ costruire, `scripts/check-dist.mjs` ferma la build se mancano gli archivi, le li
 - **Mac** (`npm run dist:mac`): `Xtreme-Monitor-<versione>-mac-universal.dmg`, più `-mac-arm64.dmg` e `-mac-x64.dmg`.
   Nella finestra del .dmg ci sono l'app, il collegamento ad Applicazioni e `LICENZA.txt`.
 - **Windows** (`npm run dist:win`, solo su Windows): `Xtreme-Monitor-<versione>-win-x64.zip` e
-  `-win-x64-portable.exe`, con `LICENZA.txt` e `THIRD-PARTY-NOTICES.txt` accanto all'exe.
+  `-win-x64-portable.exe`. Nello zip `LICENZA.txt` e `THIRD-PARTY-NOTICES.txt` sono accanto all'exe; nel portable
+  licenza e informazioni di terze parti si leggono dall'app (Impostazioni e informazioni).
 - **GitHub Actions** (`.github/workflows/build.yml`): con un tag `v*` o a mano costruisce i pacchetti Windows
   (con test e test di fumo) e i .dmg del Mac.
 
@@ -59,7 +60,7 @@ con dati finti: `XM_FAKE_DATA=1`, valido solo con l'app non impacchettata), `npm
   di [DB-IP](https://db-ip.com), licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   Si scaricano con `npm run fetch-geo` in `data/geo/` (non versionata); `npm run check-geo` fallisce se mancano
   (prima di `dist:mac` e `dist:win` lo stesso controllo lo fa `scripts/check-dist.mjs`).
-- **Note di terze parti:** `THIRD-PARTY-NOTICES.txt` (in ogni pacchetto) elenca licenze e attribuzioni: Electron,
+- **Note di terze parti:** `THIRD-PARTY-NOTICES.txt` (Mac in `Resources`, Windows accanto all'exe nello zip) elenca licenze e attribuzioni: Electron,
   systeminformation, mmdb-lib (MIT), DB-IP (CC BY 4.0), Natural Earth / world-atlas, IPsum (Unlicense), carattere
   Archivo (OFL). Su Windows accanto al programma dei sensori ci sono le licenze di LibreHardwareMonitorLib
   (MPL-2.0) e HidSharp (Apache-2.0), da `helpers/win/licenses/`. Le licenze di Chromium sono in
