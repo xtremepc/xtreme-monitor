@@ -61,11 +61,20 @@ describe('elevate Windows', () => {
     const el = createElevator({ run, platform: 'win32', app, store: fakeStore(events), env: {}, execPath: 'C:\\XM\\XM.exe' });
     expect(await el.elevate({ view: 'processes' })).toEqual({ ok: false, reason: 'cancelled' });
     expect(events).toEqual([]);
-    // Messaggio inglese senza il marcatore: riconosciuto lo stesso.
-    const el2 = createElevator({ run: async () => ({ ok: false, stdout: '', stderr: 'The operation was canceled by the user', code: 1, timedOut: false }),
+    // Senza il marcatore XM_CANCEL non è un annullamento (solo il marcatore dello script fa fede).
+    const el2 = createElevator({ run: async () => ({ ok: false, stdout: '', stderr: 'The operation was canceled by the user (1223)', code: 1, timedOut: false }),
       platform: 'win32', app, store: fakeStore(events), env: {}, execPath: 'C:\\XM\\XM.exe' });
-    expect(await el2.elevate()).toEqual({ ok: false, reason: 'cancelled' });
+    expect(await el2.elevate()).toEqual({ ok: false, reason: 'failed' });
     expect(events).toEqual([]);
+  });
+
+  it('UAC accettato ma salvataggio fallito: l\'app si chiude comunque', async () => {
+    const events = [];
+    const run = async () => ({ ok: true, stdout: 'XM_OK', stderr: '', code: 0, timedOut: false });
+    const store = { get: () => ({ lastView: 'overview' }), set: () => { throw new Error('EACCES'); } };
+    const el = createElevator({ run, platform: 'win32', app: { isPackaged: true, quit: () => events.push('quit') }, store, env: {}, execPath: 'C:\\XM\\XM.exe' });
+    expect(await el.elevate()).toEqual({ ok: true });
+    expect(events).toEqual(['quit']);
   });
 
   it('riprende la sezione dopo il riavvio e cancella il segno', () => {
@@ -82,12 +91,20 @@ describe('elevate Windows', () => {
 describe('Mac: ciclo lsof privilegiato', () => {
   it('lo script di shell contiene solo valori validati', () => {
     const sh = buildMacLoopShell({ uid: 501, appPid: 4242, token: TOKEN });
-    expect(sh).toContain('/private/var/tmp/xm-501');
-    expect(sh).toContain('while kill -0 4242 2>/dev/null; do');
-    expect(sh).toContain(`/usr/sbin/lsof -nP -i -F pcnPtT > /private/var/tmp/xm-501/${TOKEN}.tmp`);
-    expect(sh).toContain(`/bin/mv -f /private/var/tmp/xm-501/${TOKEN}.tmp /private/var/tmp/xm-501/${TOKEN}.txt`);
-    expect(sh).toContain('/usr/sbin/chown root:wheel /private/var/tmp/xm-501');
-    expect(sh).toContain('/bin/chmod 0711 /private/var/tmp/xm-501');
+    const D = `/private/var/tmp/xm-501-${TOKEN}`;
+    // Cartella nuova a ogni avvio, creata in modo atomico: mkdir senza -p fallisce su qualsiasi voce esistente.
+    expect(sh.startsWith(`/bin/mkdir -m 0711 ${D} || exit 1; `)).toBe(true);
+    expect(sh).toContain(`/usr/sbin/chown -h root:wheel ${D}`);
+    expect(sh).toContain('while /bin/kill -0 4242 2>/dev/null; do');
+    expect(sh).toContain(`/usr/sbin/lsof -nP -i -F pcnPtT > ${D}/lsof.tmp`);
+    expect(sh).toContain(`/bin/mv -f ${D}/lsof.tmp ${D}/lsof.txt`);
+    expect(sh).not.toMatch(/\brm\b/);
+    expect(sh).not.toMatch(/ -p\b/);
+    expect(sh).not.toMatch(/\bstat\b/);
+    expect(sh).not.toMatch(/\[ /); // nessun controllo separato prima dell'azione
+    // Ogni comando con percorso assoluto
+    const words = [...sh.matchAll(/(?:^|; |\(|\bdo |\|\| )([a-z]+)\b/g)].map((m) => m[1]);
+    expect(words.filter((w) => !['while', 'do', 'done', 'echo', 'exit'].includes(w))).toEqual([]);
     expect(sh).toMatch(/& echo \$!$/);
     for (const bad of [
       { uid: '501', appPid: 4242, token: TOKEN },
@@ -147,7 +164,7 @@ describe('Mac: ciclo lsof privilegiato', () => {
   });
 
   it('privilegedLsof legge il file fresco; mancante o più vecchio di 15 s → null', async () => {
-    const file = `/private/var/tmp/xm-501/${TOKEN}.txt`;
+    const file = `/private/var/tmp/xm-501-${TOKEN}/lsof.txt`;
     const files = { [file]: { mtimeMs: 95_000, text: 'p1\ncfoo\n' } };
     let t = 100_000;
     const { el } = macElevator({ files, now: () => t });
@@ -190,7 +207,7 @@ describe('acquireLock', () => {
     expect(await acquireLock({ app: { requestSingleInstanceLock: () => { n += 1; return false; } }, argv: [] })).toBe(false);
     expect(n).toBe(1);
   });
-  it('con --xm-elevated riprova fino a 5 s finché la vecchia copia libera il blocco', async () => {
+  it('con --xm-elevated riprova fino a 20 s finché la vecchia copia libera il blocco', async () => {
     let n = 0;
     const waits = [];
     const app = { requestSingleInstanceLock: () => { n += 1; return n >= 4; } };
@@ -199,6 +216,6 @@ describe('acquireLock', () => {
     let m = 0;
     const never = { requestSingleInstanceLock: () => { m += 1; return false; } };
     expect(await acquireLock({ app: never, argv: ['--xm-elevated'], sleep: async () => {} })).toBe(false);
-    expect(m).toBe(21); // 1 + 5000/250
+    expect(m).toBe(81); // 1 + 20000/250
   });
 });

@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
   isProtected, selfTree, createKiller, validateKillRequest, createKillHandler,
-  buildMacAdminKillShell, macAdminKillAppleScript, canonicalLstart,
+  buildMacAdminKillShell, macAdminKillAppleScript, canonicalLstart, lstartToEpoch,
 } = require('../../src/main/kill.js');
 
 const ENV = { SystemRoot: 'C:\\Windows' };
@@ -68,6 +68,9 @@ describe('createKiller', () => {
   const CHROME = { pid: 4321, ppid: 1, name: 'chrome.exe', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', startTime: 1000 };
   const SAFARI = { pid: 4321, ppid: 1, name: 'Safari', path: '/Applications/Safari.app/Contents/MacOS/Safari', startTime: 1000 };
   const getter = (...procs) => async (pid) => procs.find((p) => p.pid === pid) || null;
+  // Processo che sparisce dopo la chiusura (died() vero dopo il primo segnale / taskkill).
+  const dying = (proc, died) => async (pid) => (!died() && proc.pid === pid ? proc : null);
+  const noWait = async () => {};
 
   it('PID terminato → gone', async () => {
     const calls = [];
@@ -105,18 +108,55 @@ describe('createKiller', () => {
 
   it('prima gentile poi force solo se force:true', async () => {
     const calls = [];
-    const win = createKiller({ run: okRun(calls), platform: 'win32', getProc: getter(CHROME), selfPid: 99, env: ENV });
+    const win = createKiller({ run: okRun(calls), platform: 'win32', getProc: dying(CHROME, () => calls.length > 0), selfPid: 99, env: ENV, sleep: noWait });
     expect(await win.kill({ pid: 4321, path: CHROME.path, startTime: 1000 })).toEqual({ ok: true });
     expect(calls[0].cmd).toBe('taskkill');
     expect(calls[0].args).toEqual(['/PID', '4321']);
-    await win.kill({ pid: 4321, path: CHROME.path, startTime: 1000 }, { force: true });
-    expect(calls[1].args).toEqual(['/PID', '4321', '/F']);
+    const calls2 = [];
+    const winF = createKiller({ run: okRun(calls2), platform: 'win32', getProc: getter(CHROME), selfPid: 99, env: ENV, sleep: noWait });
+    expect(await winF.kill({ pid: 4321, path: CHROME.path, startTime: 1000 }, { force: true })).toEqual({ ok: true });
+    expect(calls2[0].args).toEqual(['/PID', '4321', '/F']);
 
     const sigs = [];
-    const mac = createKiller({ run: okRun(calls), platform: 'darwin', getProc: getter(SAFARI), selfPid: 99, signal: (p, s) => sigs.push([p, s]) });
+    const mac = createKiller({ run: okRun([]), platform: 'darwin', getProc: dying(SAFARI, () => sigs.length > 0), selfPid: 99, sleep: noWait, signal: (p, s) => sigs.push([p, s]) });
     expect(await mac.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 })).toEqual({ ok: true });
-    expect(await mac.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 }, { force: true })).toEqual({ ok: true });
+    const macF = createKiller({ run: okRun([]), platform: 'darwin', getProc: getter(SAFARI), selfPid: 99, sleep: noWait, signal: (p, s) => sigs.push([p, s]) });
+    expect(await macF.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 }, { force: true })).toEqual({ ok: true });
     expect(sigs).toEqual([[4321, 'SIGTERM'], [4321, 'SIGKILL']]);
+  });
+
+  it('chiusura gentile ignorata: dopo ~1,5 s ancora vivo → still_running (Windows e Mac)', async () => {
+    const waits = [];
+    const sleep = async (ms) => { waits.push(ms); };
+    const fresh = [];
+    const getProc = async (pid, opts) => { fresh.push(opts); return pid === 4321 ? CHROME : null; };
+    const win = createKiller({ run: okRun([]), platform: 'win32', getProc, selfPid: 99, env: ENV, sleep });
+    expect(await win.kill({ pid: 4321, path: CHROME.path, startTime: 1000 })).toEqual({ ok: false, reason: 'still_running' });
+    expect(waits).toEqual([1500]);
+    expect(fresh.at(-1)).toEqual({ fresh: true });
+    const mac = createKiller({ run: okRun([]), platform: 'darwin', getProc: getter(SAFARI), selfPid: 99, sleep, signal: () => true });
+    expect(await mac.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 })).toEqual({ ok: false, reason: 'still_running' });
+  });
+
+  it('Windows: taskkill senza /F rifiutato → needs_force', async () => {
+    const forced = createKiller({
+      run: okRun([], { ok: false, code: 1, stderr: 'ERROR: The process with PID 4321 could not be terminated.\r\nReason: This process can only be terminated forcefully (with /F option).' }),
+      platform: 'win32', getProc: getter(CHROME), selfPid: 99, env: ENV, sleep: noWait,
+    });
+    expect(await forced.kill({ pid: 4321, path: CHROME.path, startTime: 1000 })).toEqual({ ok: false, reason: 'needs_force' });
+    // Messaggio non riconosciuto, codice 1, processo ancora vivo → needs_force
+    const other = createKiller({ run: okRun([], { ok: false, code: 1, stderr: '???' }), platform: 'win32', getProc: getter(CHROME), selfPid: 99, env: ENV, sleep: noWait });
+    expect(await other.kill({ pid: 4321, path: CHROME.path, startTime: 1000 })).toEqual({ ok: false, reason: 'needs_force' });
+  });
+
+  it('ora di avvio mancante → changed; nome diverso → changed', async () => {
+    const sigs = [];
+    const k = createKiller({ run: okRun([]), platform: 'darwin', getProc: getter({ ...SAFARI, startTime: null }), selfPid: 99, sleep: noWait, signal: (p, s) => sigs.push([p, s]) });
+    expect(await k.kill({ pid: 4321, path: SAFARI.path, startTime: null }, { force: true })).toEqual({ ok: false, reason: 'changed' });
+    const k2 = createKiller({ run: okRun([]), platform: 'darwin', getProc: getter(SAFARI), selfPid: 99, sleep: noWait, signal: (p, s) => sigs.push([p, s]) });
+    expect(await k2.kill({ pid: 4321, path: SAFARI.path, startTime: 1000, name: 'Altro' }, { force: true })).toEqual({ ok: false, reason: 'changed' });
+    expect(sigs).toHaveLength(0);
+    expect(await k2.kill({ pid: 4321, path: SAFARI.path, startTime: 1000, name: 'Safari' }, { force: true })).toEqual({ ok: true });
   });
 
   it('processo protetto mai chiuso, nemmeno con force (anche l\'app stessa e i suoi figli)', async () => {
@@ -134,6 +174,8 @@ describe('createKiller', () => {
   });
 
   it('Mac con admin: una richiesta osascript per chiusura, root ricontrolla lstart; annullata → cancelled', async () => {
+    const SAFARI = { pid: 4321, ppid: 1, name: 'Safari', path: '/Applications/Safari.app/Contents/MacOS/Safari', startTime: new Date(2026, 11, 10, 23, 55, 42).getTime() };
+    const ST = SAFARI.startTime;
     const calls = [];
     const LS = 'Thu Dec 10 23:55:42 2026   \n';
     const adminRun = (osa) => async (cmd, args, opts) => {
@@ -143,7 +185,7 @@ describe('createKiller', () => {
     };
     const OK = { ok: true, stdout: '', stderr: '', code: 0, timedOut: false };
     const k = createKiller({ run: adminRun(OK), platform: 'darwin', getProc: getter(SAFARI), selfPid: 99, signal: () => { throw new Error('non usato'); } });
-    expect(await k.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 }, { admin: true, force: true })).toEqual({ ok: true });
+    expect(await k.kill({ pid: 4321, path: SAFARI.path, startTime: ST }, { admin: true, force: true })).toEqual({ ok: true });
     expect(calls[0]).toMatchObject({ cmd: '/usr/bin/env', args: ['LC_ALL=C', '/bin/ps', '-o', 'lstart=', '-p', '4321'] });
     expect(calls[1].cmd).toBe('osascript');
     expect(calls[1].args).toEqual(['-e', macAdminKillAppleScript({ pid: 4321, force: true, lstart: 'Thu Dec 10 23:55:42 2026' })]);
@@ -152,11 +194,16 @@ describe('createKiller', () => {
 
     const cancel = createKiller({ run: adminRun({ ok: false, code: 1, stdout: '', stderr: '0:80: execution error: User canceled. (-128)', timedOut: false }),
       platform: 'darwin', getProc: getter(SAFARI), selfPid: 99 });
-    expect(await cancel.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 }, { admin: true })).toEqual({ ok: false, reason: 'cancelled' });
+    expect(await cancel.kill({ pid: 4321, path: SAFARI.path, startTime: ST }, { admin: true })).toEqual({ ok: false, reason: 'cancelled' });
     // pid riutilizzato mentre la richiesta della password era aperta: root non chiude
     const changed = createKiller({ run: adminRun({ ok: false, code: 1, stdout: '', stderr: 'execution error: XM_CHANGED (3)', timedOut: false }),
       platform: 'darwin', getProc: getter(SAFARI), selfPid: 99, signal: () => true });
-    expect(await changed.kill({ pid: 4321, path: SAFARI.path, startTime: 1000 }, { admin: true })).toEqual({ ok: false, reason: 'changed' });
+    expect(await changed.kill({ pid: 4321, path: SAFARI.path, startTime: ST }, { admin: true })).toEqual({ ok: false, reason: 'changed' });
+    // lstart letto prima della richiesta diverso dall'ora di avvio mostrata (oltre 1 s) → changed, nessuna richiesta
+    calls.length = 0;
+    const off = createKiller({ run: adminRun(OK), platform: 'darwin', getProc: getter({ ...SAFARI, startTime: ST + 5000 }), selfPid: 99 });
+    expect(await off.kill({ pid: 4321, path: SAFARI.path, startTime: ST + 5000 }, { admin: true, force: true })).toEqual({ ok: false, reason: 'changed' });
+    expect(calls.map((c) => c.cmd)).toEqual(['/usr/bin/env']);
   });
 
   it('script admin Mac: solo valori validati', () => {
@@ -169,6 +216,8 @@ describe('createKiller', () => {
       { pid: 50, force: false, lstart: '' },
     ]) expect(() => buildMacAdminKillShell(bad), JSON.stringify(bad)).toThrow();
     expect(canonicalLstart('Thu Dec  8 23:55:42 2026   \n')).toBe('Thu Dec 8 23:55:42 2026');
+    expect(lstartToEpoch('Thu Dec 8 23:55:42 2026')).toBe(new Date(2026, 11, 8, 23, 55, 42).getTime());
+    expect(lstartToEpoch('Xyz Foo 8 23:55:42 2026')).toBe(null);
   });
 
   it('Mac: processo già terminato al momento del segnale → gone', async () => {
@@ -188,6 +237,8 @@ describe('validazione IPC della chiusura', () => {
     }
     expect(validateKillRequest({ pid: 10, path: null, startTime: null }, { force: 'yes' })).toBe(null);
     expect(validateKillRequest({ pid: 10, path: null, startTime: null }, { admin: 1 })).toBe(null);
+    expect(validateKillRequest({ pid: 10, path: null, startTime: 5, name: 'a' }).target).toEqual({ pid: 10, path: null, startTime: 5, name: 'a' });
+    expect(validateKillRequest({ pid: 10, path: null, startTime: 5, name: 7 })).toBe(null);
   });
 
   it('la pagina chiude solo pid presenti nell\'ultimo elenco inviato', async () => {

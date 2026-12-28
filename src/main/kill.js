@@ -95,11 +95,28 @@ function samePath(a, b, platform) {
 
 // Messaggi di accesso negato di taskkill (la codepage OEM può storpiare gli accenti).
 const DENIED = /denied|negato|verweigert|refus|denegado|negado/i;
+// taskkill senza /F rifiutato: il processo si chiude solo forzando (processi senza finestra).
+const FORCE_ONLY = /forcefully|\/F\b/i;
+const GENTLE_WAIT_MS = 1500; // dopo una chiusura gentile si ricontrolla se il processo è ancora vivo
 
 function createKiller({
   run, platform, getProc, selfPid, env = process.env,
   signal = (pid, sig) => process.kill(pid, sig),
+  sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }),
 }) {
+  // Stesso processo ancora vivo? getProc(pid, { fresh: true }) chiede una lettura nuova.
+  async function stillAlive(pid, startTime) {
+    let again = null;
+    try { again = await getProc(pid, { fresh: true }); } catch { again = null; }
+    return Boolean(again && again.startTime === startTime);
+  }
+
+  // Dopo una chiusura gentile: se dopo ~1,5 s il processo c'è ancora, la pagina può proporre di forzare.
+  async function afterGentle(pid, startTime) {
+    await sleep(GENTLE_WAIT_MS);
+    return (await stillAlive(pid, startTime)) ? { ok: false, reason: 'still_running' } : { ok: true };
+  }
+
   // L'app stessa o un suo discendente? Si risale la catena dei genitori (al massimo 64 passi).
   async function isSelfOrChild(proc) {
     let cur = proc;
@@ -111,28 +128,36 @@ function createKiller({
     return false;
   }
 
-  async function killWin(pid, force) {
+  async function killWin(pid, force, startTime) {
     const r = await run('taskkill', ['/PID', String(pid), ...(force ? ['/F'] : [])]);
-    if (r.ok) return { ok: true };
+    if (r.ok) return force ? { ok: true } : afterGentle(pid, startTime);
     if (r.code === 128) return { ok: false, reason: 'gone' };
-    if (DENIED.test(`${r.stdout || ''}\n${r.stderr || ''}`)) return { ok: false, reason: 'needs_admin' };
+    const text = `${r.stdout || ''}\n${r.stderr || ''}`;
+    if (DENIED.test(text)) return { ok: false, reason: 'needs_admin' };
+    if (!force && FORCE_ONLY.test(text)) return { ok: false, reason: 'needs_force' };
+    // Messaggio non riconosciuto (altra lingua), codice 1, processo ancora vivo: serve la chiusura forzata.
+    if (!force && r.code === 1 && await stillAlive(pid, startTime)) return { ok: false, reason: 'needs_force' };
     return { ok: false, reason: 'failed' };
   }
 
   // Mac, processo di un altro utente: una richiesta della password per ogni chiusura.
   // Nessun canale di comandi verso root. La richiesta può restare aperta a lungo: root ricontrolla
   // l'ora di avvio (lstart) subito prima del segnale, così un pid riutilizzato nel frattempo non si tocca.
-  async function killMacAdmin(pid, force) {
+  async function killMacAdmin(pid, force, startTime) {
     const ps = await run('/usr/bin/env', ['LC_ALL=C', '/bin/ps', '-o', 'lstart=', '-p', String(pid)]);
     if (!ps.ok) return { ok: false, reason: 'gone' }; // ps esce con 1 se il pid non c'è
+    const lstart = canonicalLstart(ps.stdout);
+    // Prima della richiesta: l'lstart letto ora deve corrispondere all'ora di avvio mostrata (entro 1 s).
+    const epoch = lstartToEpoch(lstart);
+    if (epoch === null || Math.abs(epoch - startTime) >= 1000) return { ok: false, reason: 'changed' };
     let script;
     try {
-      script = macAdminKillAppleScript({ pid, force, lstart: canonicalLstart(ps.stdout) });
+      script = macAdminKillAppleScript({ pid, force, lstart });
     } catch {
       return { ok: false, reason: 'failed' };
     }
     const r = await run('osascript', ['-e', script], { timeout: 300_000 });
-    if (r.ok) return { ok: true };
+    if (r.ok) return force ? { ok: true } : afterGentle(pid, startTime);
     const text = `${r.stdout || ''}\n${r.stderr || ''}`;
     if (/-128\b/.test(text)) return { ok: false, reason: 'cancelled' };
     if (/XM_CHANGED/.test(text)) {
@@ -143,15 +168,15 @@ function createKiller({
     return { ok: false, reason: 'failed' };
   }
 
-  function killMac(pid, force) {
+  async function killMac(pid, force, startTime) {
     try {
       signal(pid, force ? 'SIGKILL' : 'SIGTERM');
-      return { ok: true };
     } catch (e) {
       if (e && e.code === 'ESRCH') return { ok: false, reason: 'gone' };
       if (e && e.code === 'EPERM') return { ok: false, reason: 'needs_admin' };
       return { ok: false, reason: 'failed' };
     }
+    return force ? { ok: true } : afterGentle(pid, startTime);
   }
 
   // Prima chiusura gentile (SIGTERM / taskkill senza /F); forzata solo con force:true,
@@ -165,12 +190,18 @@ function createKiller({
     if (!cur) return { ok: false, reason: 'gone' };
     const wantPath = target.path ?? null;
     const wantStart = target.startTime ?? null;
-    if (!samePath(cur.path ?? null, wantPath, platform) || (cur.startTime ?? null) !== wantStart) {
+    // Senza ora di avvio non si può escludere un pid riutilizzato: non si chiude.
+    if (wantStart === null || cur.startTime === null || cur.startTime === undefined) return { ok: false, reason: 'changed' };
+    if (!samePath(cur.path ?? null, wantPath, platform) || cur.startTime !== wantStart) {
+      return { ok: false, reason: 'changed' };
+    }
+    if (typeof target.name === 'string' && target.name.toLowerCase() !== String(cur.name || '').toLowerCase()) {
       return { ok: false, reason: 'changed' };
     }
     if (isProtected(cur, platform, { env }) || await isSelfOrChild(cur)) return { ok: false, reason: 'protected' };
-    if (platform === 'win32') return killWin(pid, force === true);
-    if (platform === 'darwin') return admin === true ? killMacAdmin(pid, force === true) : killMac(pid, force === true);
+    const f = force === true;
+    if (platform === 'win32') return killWin(pid, f, wantStart);
+    if (platform === 'darwin') return admin === true ? killMacAdmin(pid, f, wantStart) : killMac(pid, f, wantStart);
     return { ok: false, reason: 'failed' };
   }
 
@@ -182,6 +213,18 @@ function createKiller({
 // lstart di `ps` (LC_ALL=C) con gli spazi ridotti a uno: «Thu Dec 10 23:55:42 2026».
 const LSTART_RE = /^[A-Z][a-z]{2} [A-Z][a-z]{2} [0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}$/;
 const canonicalLstart = (text) => String(text || '').split(/\s+/).filter(Boolean).join(' ');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// lstart (ora locale) → millisecondi, come l'ora di avvio dei processi (anch'essa locale). null se non valido.
+function lstartToEpoch(lstart) {
+  if (typeof lstart !== 'string' || !LSTART_RE.test(lstart)) return null;
+  const [, mon, day, hms, year] = lstart.split(' ');
+  const m = MONTHS.indexOf(mon);
+  if (m < 0) return null;
+  const [h, mi, se] = hms.split(':').map(Number);
+  const t = new Date(Number(year), m, Number(day), h, mi, se).getTime();
+  return Number.isFinite(t) ? t : null;
+}
 
 // Script di shell per root: solo il pid (intero), un segnale fisso e l'lstart validato con LSTART_RE.
 function buildMacAdminKillShell({ pid, force, lstart }) {
@@ -204,8 +247,9 @@ function macAdminKillAppleScript(args) {
 // Validazione degli argomenti arrivati dalla pagina. null se qualcosa non va.
 function validateKillRequest(target, opts) {
   if (!target || typeof target !== 'object') return null;
-  const { pid, path, startTime } = target;
+  const { pid, path, startTime, name } = target;
   if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (!(name === undefined || name === null || typeof name === 'string')) return null;
   if (!(path === null || typeof path === 'string')) return null;
   if (!(startTime === null || (typeof startTime === 'number' && Number.isFinite(startTime)))) return null;
   const o = opts === undefined || opts === null ? {} : opts;
@@ -213,7 +257,8 @@ function validateKillRequest(target, opts) {
   const force = o.force === undefined ? false : o.force;
   const admin = o.admin === undefined ? false : o.admin;
   if (typeof force !== 'boolean' || typeof admin !== 'boolean') return null;
-  return { target: { pid, path, startTime }, opts: { force, admin } };
+  const t = typeof name === 'string' ? { pid, path, startTime, name } : { pid, path, startTime };
+  return { target: t, opts: { force, admin } };
 }
 
 // Gestore IPC: la pagina può chiudere solo i pid dell'ultimo elenco che il processo principale le ha
@@ -233,5 +278,5 @@ function createKillHandler({ killer, getListed }) {
 
 module.exports = {
   isProtected, selfTree, createKiller, validateKillRequest, createKillHandler, PROTECTED_PIDS,
-  appleScriptString, buildMacAdminKillShell, macAdminKillAppleScript, canonicalLstart,
+  appleScriptString, buildMacAdminKillShell, macAdminKillAppleScript, canonicalLstart, lstartToEpoch,
 };

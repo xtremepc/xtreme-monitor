@@ -228,8 +228,8 @@ function start() {
     // Chiusura dei processi: lettura fresca prima di ogni chiusura (azzerata a ogni richiesta), poi
     // la catena dei genitori dalla stessa lettura. La pagina chiude solo pid dell'ultimo elenco inviato.
     let snap = null;
-    const getProc = async (pid) => {
-      if (!snap) snap = new Map((await procs.snapshot()).map((p) => [p.pid, p]));
+    const getProc = async (pid, { fresh = false } = {}) => {
+      if (!snap || fresh) snap = new Map((await procs.snapshot()).map((p) => [p.pid, p]));
       return snap.get(pid) || null;
     };
     const killer = createKiller({ run, platform: process.platform, getProc, selfPid: process.pid });

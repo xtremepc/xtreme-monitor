@@ -38,24 +38,27 @@ const encodePs = (script) => Buffer.from(script, 'utf16le').toString('base64');
 // ---------- Mac ----------
 
 // Script di shell eseguito da root. Contiene solo valori validati: interi, il token esadecimale e percorsi fissi.
-// La cartella /private/var/tmp/xm-<uid> appartiene a root (0711): l'utente non può sostituire i file
-// con collegamenti. Se esiste già ma non è una cartella vera di root, si elimina e si ricrea (mkdir senza -p
-// fallisce se nel frattempo qualcuno ci mette un collegamento).
+// Cartella NUOVA a ogni avvio, /private/var/tmp/xm-<uid>-<token>, creata in un solo passo con mkdir senza -p:
+// fallisce su qualsiasi voce già esistente (cartella, collegamento simbolico o fisico), quindi niente controlli
+// separati prima dell'azione (che lascerebbero una finestra per scambiare la voce) e niente rm come root.
+// Chi crea prima quella voce ottiene al massimo che «Sblocca tutto» non parta. La cartella è di root (0711)
+// dentro la /private/var/tmp con sticky bit: l'utente non può sostituirla né crearci file.
+// Le vecchie cartelle restano al sistema (pulizia periodica di /private/var/tmp).
 function buildMacLoopShell({ uid, appPid, token }) {
   if (!Number.isInteger(uid) || uid < 0) throw new Error('uid non valido');
   if (!isPosInt(appPid)) throw new Error('pid non valido');
   if (typeof token !== 'string' || !TOKEN_RE.test(token)) throw new Error('token non valido');
-  const dir = `/private/var/tmp/xm-${uid}`;
-  const tmp = `${dir}/${token}.tmp`;
-  const txt = `${dir}/${token}.txt`;
+  const dir = macDir(uid, token);
+  const tmp = `${dir}/lsof.tmp`;
+  const txt = `${dir}/lsof.txt`;
   return [
-    `if [ -d ${dir} ] && [ ! -L ${dir} ] && [ "$(/usr/bin/stat -f %u ${dir})" = "0" ]; then :; else /bin/rm -rf ${dir} && /bin/mkdir -m 0711 ${dir} || exit 1; fi`,
-    `/usr/sbin/chown root:wheel ${dir}`,
-    `/bin/chmod 0711 ${dir}`,
-    `/bin/rm -f ${dir}/*.tmp ${dir}/*.txt`,
-    `(while kill -0 ${appPid} 2>/dev/null; do /usr/sbin/lsof -nP -i -F pcnPtT > ${tmp} 2>/dev/null; /bin/chmod 0644 ${tmp}; /bin/mv -f ${tmp} ${txt}; /bin/sleep 3; done; /bin/rm -f ${tmp} ${txt}) </dev/null >/dev/null 2>&1 & echo $!`,
+    `/bin/mkdir -m 0711 ${dir} || exit 1`,
+    `/usr/sbin/chown -h root:wheel ${dir}`,
+    `(while /bin/kill -0 ${appPid} 2>/dev/null; do /usr/sbin/lsof -nP -i -F pcnPtT > ${tmp} 2>/dev/null; /bin/chmod 0644 ${tmp}; /bin/mv -f ${tmp} ${txt}; /bin/sleep 3; done) </dev/null >/dev/null 2>&1 & echo $!`,
   ].join('; ');
 }
+
+const macDir = (uid, token) => `/private/var/tmp/xm-${uid}-${token}`;
 
 function macLoopAppleScript(args) {
   return `do shell script ${appleScriptString(buildMacLoopShell(args))} with administrator privileges`;
@@ -63,8 +66,8 @@ function macLoopAppleScript(args) {
 
 // ---------- Istanza unica ----------
 
-// La copia avviata da «Sblocca tutto» (--xm-elevated) aspetta fino a 5 s che la vecchia chiuda e liberi il blocco.
-async function acquireLock({ app, argv = process.argv, timeoutMs = 5000, stepMs = 250,
+// La copia avviata da «Sblocca tutto» (--xm-elevated) aspetta fino a 20 s che la vecchia chiuda e liberi il blocco.
+async function acquireLock({ app, argv = process.argv, timeoutMs = 20_000, stepMs = 250,
   sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
   if (app.requestSingleInstanceLock()) return true;
   if (!argv.includes(ELEVATED_ARG)) return false;
@@ -101,12 +104,16 @@ function createElevator({
     const out = `${r.stdout || ''}\n${r.stderr || ''}`;
     if (r.ok && /XM_OK/.test(out)) {
       // Sezione aperta salvata prima di chiudere: la nuova copia la legge solo dopo aver preso il blocco.
-      const v = typeof view === 'string' ? view : store.get().lastView;
-      store.set({ lastView: v, resumeAfterElevate: { view: v, at: now() } });
+      // L'UAC è accettato e la copia amministratore è partita: questa si chiude comunque, anche se il salvataggio fallisce.
+      try {
+        const v = typeof view === 'string' ? view : store.get().lastView;
+        store.set({ lastView: v, resumeAfterElevate: { view: v, at: now() } });
+      } catch { /* si perde solo la sezione da riprendere */ }
       app.quit();
       return { ok: true };
     }
-    if (/XM_CANCEL|1223|canceled by the user|cancelled by the user/i.test(out)) return { ok: false, reason: 'cancelled' };
+    // Annullamento riconosciuto solo dal marcatore dello script (codice 1223 controllato dentro lo script).
+    if (/XM_CANCEL/.test(out)) return { ok: false, reason: 'cancelled' };
     return { ok: false, reason: 'failed' };
   }
 
@@ -125,7 +132,7 @@ function createElevator({
       const text = `${r.stdout || ''}\n${r.stderr || ''}`;
       return { ok: false, reason: /-128\b/.test(text) ? 'cancelled' : 'failed' };
     }
-    macFile = `/private/var/tmp/xm-${uid}/${token}.txt`;
+    macFile = `${macDir(uid, token)}/lsof.txt`;
     const n = Number(String(r.stdout || '').trim());
     loopPid = isPosInt(n) ? n : null;
     return { ok: true };
@@ -180,7 +187,7 @@ function createElevator({
   }
 
   // Chiusura dell'app. Il ciclo di root non si ferma da qui: servirebbe un'altra richiesta della password.
-  // Si ferma da solo entro 3 s perché controlla `kill -0 <pid dell'app>` a ogni giro.
+  // Si ferma da solo entro 3 s perché controlla `/bin/kill -0 <pid dell'app>` a ogni giro.
   function stop() {
     macFile = null;
   }
