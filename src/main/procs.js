@@ -5,6 +5,7 @@ const posix = require('node:path').posix;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
 
+const ICON_CACHE_MAX = 500; // icone tenute in memoria (LRU): oltre, si scartano le meno usate
 const BATCH = 25;           // percorsi per chiamata: resta sotto il limite della riga di comando
 const DISK_EVERY_MS = 4000; // disco per processo: una chiamata ogni 4 s
 const PS = ['-NoProfile', '-NonInteractive', '-EncodedCommand'];
@@ -59,7 +60,11 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
   const descriptions = {};       // percorso -> descrizione | null (chiesta una sola volta)
   const companies = {};          // percorso -> CompanyName | null (Windows)
   const isFile = new Map();      // Mac: candidato -> è un file?
-  const icons = new Map();       // percorso -> data URL | null
+  const icons = new Map();       // percorso -> data URL | null (LRU: l'ordine di inserimento è l'ordine d'uso)
+  // Percorsi degli ultimi due elenchi inviati alla pagina: l'icona si chiede solo per questi
+  // (la pagina può avere ancora l'elenco precedente).
+  let knownPaths = new Set();
+  let prevPaths = new Set();
   let disk = new Map();          // pid -> byte/s
   let diskAt = null;
 
@@ -159,6 +164,8 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
       await loadDescriptions(base.map((b) => b.path).filter(Boolean));
       await loadDisk();
     }
+    prevPaths = knownPaths;
+    knownPaths = new Set(base.map((b) => b.path).filter((x) => typeof x === 'string'));
     return base.map(({ row: p, pid, ppid, name, path, startTime }) => {
       const rss = num(p.memRss);
       return {
@@ -180,9 +187,24 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
     });
   }
 
+  const remember = (path, url) => {
+    icons.delete(path);
+    icons.set(path, url);
+    while (icons.size > ICON_CACHE_MAX) icons.delete(icons.keys().next().value);
+  };
+
+  // Il percorso arriva dalla pagina: si accetta solo se è identico a uno dell'elenco processi.
+  // Windows: mai percorsi di rete (\\host\share, //host/share): leggere l'icona aprirebbe una connessione
+  // SMB verso quel computer, con l'autenticazione automatica di Windows.
+  function allowed(path) {
+    if (!str(path)) return false;
+    if (platform === 'win32' && (path.startsWith('\\\\') || path.startsWith('//'))) return false;
+    return knownPaths.has(path) || prevPaths.has(path);
+  }
+
   async function icon(path) {
-    if (!str(path)) return null;
-    if (icons.has(path)) return icons.get(path);
+    if (!allowed(path)) return null;
+    if (icons.has(path)) { const v = icons.get(path); remember(path, v); return v; }
     // Mac: l'icona vera è quella del pacchetto .app più esterno (Chrome, non il suo aiutante); un programma
     // fuori da un .app (demoni di sistema) avrebbe solo l'icona nera generica degli eseguibili: nessuna icona.
     let target = path;
@@ -190,7 +212,7 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
       const i = path.indexOf('.app/');
       target = i > 0 ? path.slice(0, i + 4) : null;
     }
-    if (!target) { icons.set(path, null); return null; }
+    if (!target) { remember(path, null); return null; }
     let url = null;
     try {
       // 32 px: nitida sugli schermi ad alta densità e nel dettaglio (28 px); in tabella si mostra a 16 px.
@@ -202,11 +224,11 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
     } catch {
       url = null;
     }
-    icons.set(path, url);
+    remember(path, url);
     return url;
   }
 
-  return { list, snapshot, icon };
+  return { list, snapshot, icon, iconCacheSize: () => icons.size, ICON_CACHE_MAX };
 }
 
 module.exports = { createProcs, displayName };

@@ -123,13 +123,20 @@ describe('vista Processi', () => {
     const text = await answer(t('kill.confirm.ok'));
     expect(text).toContain(t('kill.confirm.body'));
     await flush();
+    // Sottotitolo: nome del file, poi il PID in piccolo
+    expect(el.querySelector('.pd-file').textContent).toBe(`${a.name}PID 40`);
+    expect(el.querySelector('.pd-pid').textContent).toBe('PID 40');
     expect(kills[0]).toEqual([{ pid: 40, path: a.path, startTime: a.startTime, name: a.name }, { force: false, admin: false }]);
     expect(toasts).toContain(t('kill.done', { name: 'Blocco note' }));
     // Riga ancora lì finché non arriva il nuovo elenco
     expect(rowNames(el)).toContain('Blocco note');
+    // Dopo la conferma il fuoco torna nel dettaglio (non resta sul corpo della pagina)
+    expect(el.querySelector('.pd').contains(document.activeElement)).toBe(true);
     processes.update({ ...state, procs: [b], changed: 'procs' });
     expect(rowNames(el)).toEqual(['Calcolatrice']);
     expect(el.querySelector('.pd').hidden).toBe(true);
+    // Il dettaglio si chiude col processo: il fuoco passa alla tabella
+    expect(document.activeElement).toBe(el.querySelector('[role="grid"]'));
 
     // changed → messaggio, il dettaglio resta coerente (nessun processo sbagliato chiuso)
     ctx.xm.procs.kill = async () => ({ ok: false, reason: 'changed' });
@@ -213,6 +220,8 @@ describe('chiusura: esiti e azioni', () => {
     const { ctx, calls } = killCtx([{ ok: false, reason: 'needs_admin' }], { platform: 'win32' });
     const p = dialogs.confirmKill(ctx, target);
     await answer(t('kill.confirm.ok'));
+    expect(document.querySelector('dialog[open] .dlg-title').textContent).toBe(t('kill.admin.title', { name: 'Word' }));
+    expect(t('kill.admin.title', { name: 'Word' })).toBe('Servono i permessi per chiudere Word');
     await answer(t('kill.unlock'));
     expect(await p).toEqual({ ok: false, reason: 'needs_admin' });
     expect(ctx.unlock).toHaveBeenCalledTimes(1);
@@ -256,6 +265,10 @@ describe('chiusura: esiti e azioni', () => {
     await answer(t('kill.confirm.ok'));
     expect(await p).toEqual({ ok: false, reason: 'cancelled' });
     expect(toasts).toEqual([t('kill.cancelled')]);
+  });
+
+  it('showDetails non esiste più (sostituito dalla vista Processi)', () => {
+    expect(dialogs.showDetails).toBeUndefined();
   });
 
   it('protetto → nessuna richiesta', async () => {

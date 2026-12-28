@@ -54,7 +54,6 @@
   "alert.details": "Details",
   "details.path": "Location",
   "details.why": "Why it is flagged",
-  "details.close": "Close",
   "kill.confirm.title": "Close {name}?",
   "kill.confirm.body": "The program closes right away; unsaved work is lost.",
   "kill.confirm.ok": "Close the process",
@@ -139,7 +138,6 @@
   "details.sign": "Signature",
   "details.user": "User",
   "details.started": "Started",
-  "details.file": "{name} · PID {pid}",
   "details.conns": "Connections",
   "details.noconns": "No connections right now.",
   "details.more": "and {n} more",
@@ -170,5 +168,7 @@
   "state.close_wait": "Closing",
   "state.syn_sent": "Connecting",
   "state.other": "Other",
-  "state.unknown": "Unknown"
+  "state.unknown": "Unknown",
+  "kill.admin.title": "Permission is needed to close {name}",
+  "details.pid": "PID {pid}"
 }

@@ -54,7 +54,6 @@
   "alert.details": "Dettagli",
   "details.path": "Percorso",
   "details.why": "Perché viene segnalato",
-  "details.close": "Chiudi",
   "kill.confirm.title": "Chiudere {name}?",
   "kill.confirm.body": "Il programma si chiude subito; il lavoro non salvato va perso.",
   "kill.confirm.ok": "Chiudi il processo",
@@ -139,7 +138,6 @@
   "details.sign": "Firma",
   "details.user": "Utente",
   "details.started": "Avviato",
-  "details.file": "{name} · PID {pid}",
   "details.conns": "Connessioni",
   "details.noconns": "Nessuna connessione in questo momento.",
   "details.more": "e altre {n}",
@@ -170,5 +168,7 @@
   "state.close_wait": "In chiusura",
   "state.syn_sent": "In collegamento",
   "state.other": "Altro",
-  "state.unknown": "Sconosciuto"
+  "state.unknown": "Sconosciuto",
+  "kill.admin.title": "Servono i permessi per chiudere {name}",
+  "details.pid": "PID {pid}"
 }

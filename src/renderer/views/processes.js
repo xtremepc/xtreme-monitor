@@ -102,7 +102,11 @@ function buildPanel(ctx) {
   P.icon = iconSlot('pi pi-lg');
   const titles = h('div', 'pd-titles');
   P.title = h('h2', 'pd-title');
+  // Sottotitolo: nome del file, poi il PID in piccolo e in grigio (serve a pochi).
   P.file = h('p', 'pd-file');
+  P.fileName = h('span', 'pd-fname');
+  P.pid = h('span', 'pd-pid');
+  P.file.append(P.fileName, P.pid);
   titles.append(P.title, P.file);
   const close = h('button', 'icon-btn pd-close');
   close.type = 'button';
@@ -154,7 +158,8 @@ function renderPanel(state) {
   const lv = levelOf(p);
   paintIcon(P.icon, S.ctx.xm, p.path);
   setText(P.title, nameOf(t, p));
-  setText(P.file, t('details.file', { name: p.name || '', pid: p.pid }));
+  setText(P.fileName, p.name || '');
+  setText(P.pid, t('details.pid', { pid: p.pid }));
   const lvKey = `${lv}|${lang}`;
   if (P.levelKey !== lvKey) {
     P.levelKey = lvKey;
@@ -257,6 +262,9 @@ function openPanel(key, { focus = false } = {}) {
 }
 
 function closePanel(refocus = false) {
+  // Il fuoco era nel dettaglio (o perso sul corpo della pagina): passa alla tabella, così la tastiera continua.
+  const active = document.activeElement;
+  if (!refocus && (S.P.el.contains(active) || !active || active === document.body)) refocus = true;
   S.open = null;
   S.P.el.hidden = true;
   S.root.classList.remove('has-detail');
@@ -277,6 +285,9 @@ async function killSelected() {
   if (r && r.ok) S.closing.add(key);
   // changed / gone: il messaggio l'ha già dato confirmKill; si ridisegna con l'ultimo elenco.
   refresh(ctx.state());
+  // La finestra di dialogo è chiusa: il fuoco torna nel dettaglio (pulsante, o la X se è disattivato).
+  if (S.open) (S.P.kill.disabled ? S.P.close : S.P.kill).focus();
+  else S.table.focus();
 }
 
 // ---- Dati ----

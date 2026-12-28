@@ -1,7 +1,7 @@
 // Finestre di dialogo: conferma di chiusura (con la seconda conferma per la chiusura forzata), dettagli
-// di un avviso, spiegazione di PawnIO. Il Task 11 le riusa dalla vista Processi.
-import { h, icon, LEVEL_ICON } from '../dom.js';
-import { KILL_REASONS, reasonText, reasonHelp, levelKey } from '../texts.js';
+// spiegazione di PawnIO. I dettagli di un programma sono nella vista Processi.
+import { h } from '../dom.js';
+import { KILL_REASONS } from '../texts.js';
 import { iconSlot, paintIcon } from '../procicon.js';
 
 // Finestra modale con <dialog>: Esc e «Annulla» restituiscono null. actions: [{ label, kind, value, focus }].
@@ -94,7 +94,7 @@ export async function confirmKill(ctx, proc) {
       // Mac con la password già data, o Windows già amministratore: non c'è altro da proporre.
       if ((mac && opts.admin) || (!mac && elevated)) { ctx.toast(t('kill.failed')); return { ok: false, reason }; }
       const go = await openDialog({
-        title: name,
+        title: t('kill.admin.title', { name }),
         body: [t('kill.needs_admin'), mac ? t('kill.admin.mac.help') : t('kill.unlock.help')],
         actions: [cancel, { label: mac ? t('kill.admin.mac') : t('kill.unlock'), kind: 'primary', value: true }],
       });
@@ -108,35 +108,6 @@ export async function confirmKill(ctx, proc) {
   }
   ctx.toast(t('kill.failed'));
   return { ok: false, reason: 'failed' };
-}
-
-// Dettagli di un avviso: nome, livello (testo e icona), percorso, motivi con il consiglio.
-export async function showDetails(ctx, proc, alert, { country = null } = {}) {
-  const { t, lang } = ctx;
-  const name = nameOf(t, proc);
-  const lv = h('p', `dlg-level lv-${['ok', 'warn', 'bad'][alert.level] || 'ok'}`);
-  lv.append(icon(LEVEL_ICON[alert.level] || 'ok'), h('span', null, t(levelKey(alert.level))));
-  const body = [lv];
-  if (proc && proc.path) {
-    const p = h('p', 'dlg-path');
-    p.append(h('span', 'dlg-k', t('details.path')), h('span', 'dlg-v', proc.path));
-    body.push(p);
-  }
-  body.push(h('h3', 'dlg-sub', t('details.why')));
-  const ul = h('ul', 'dlg-reasons');
-  const seen = new Set();
-  for (const r of alert.reasons || []) {
-    if (seen.has(r.code)) continue;
-    seen.add(r.code);
-    const li = h('li');
-    li.append(h('b', null, reasonText(t, r, { lang, country })), h('span', null, reasonHelp(t, r)));
-    ul.append(li);
-  }
-  body.push(ul);
-  const actions = [{ label: t('details.close'), value: false, focus: true }];
-  if (proc && !proc.protected) actions.push({ label: t('alert.kill'), kind: 'danger', value: true });
-  const kill = await openDialog({ title: name, body, actions, cls: 'dlg-details' });
-  if (kill) await confirmKill(ctx, proc);
 }
 
 // PawnIO (Windows): spiega e apre la pagina ufficiale. Nessuna installazione automatica.

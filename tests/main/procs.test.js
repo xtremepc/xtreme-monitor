@@ -145,25 +145,64 @@ describe('procs.snapshot', () => {
 });
 
 describe('procs.icon', () => {
+  const okIcon = (url = 'data:image/png;base64,AA') => ({ isEmpty: () => false, toDataURL: () => url });
+
   it('data URL in cache, null su errore o percorso nullo', async () => {
     let n = 0;
-    const getFileIcon = async (p) => { n++; if (p === 'bad') throw new Error('x'); return { toDataURL: () => 'data:image/png;base64,AA' }; };
-    const procs = createProcs({ si: fakeSi([]), run: fakeRun([]), platform: 'win32', getFileIcon });
-    expect(await procs.icon('a')).toBe('data:image/png;base64,AA');
-    expect(await procs.icon('a')).toBe('data:image/png;base64,AA');
+    const getFileIcon = async (p) => { n++; if (p === 'C:\\bad.exe') throw new Error('x'); return okIcon(); };
+    const procs = createProcs({ si: fakeSi([proc(), proc({ pid: 11, path: 'C:\\bad.exe', name: 'bad.exe' })]), run: fakeRun([]), platform: 'win32', getFileIcon });
+    await procs.list();
+    expect(await procs.icon(CHROME)).toBe('data:image/png;base64,AA');
+    expect(await procs.icon(CHROME)).toBe('data:image/png;base64,AA');
     expect(n).toBe(1);
-    expect(await procs.icon('bad')).toBeNull();
+    expect(await procs.icon('C:\\bad.exe')).toBeNull();
     expect(await procs.icon(null)).toBeNull();
+  });
+
+  it('solo percorsi dell\'ultimo elenco, confrontati esattamente', async () => {
+    const asked = [];
+    const getFileIcon = async (p) => { asked.push(p); return okIcon(); };
+    const procs = createProcs({ si: fakeSi([proc()]), run: fakeRun([]), platform: 'win32', getFileIcon });
+    expect(await procs.icon(CHROME)).toBeNull(); // nessun elenco ancora
+    await procs.list();
+    expect(await procs.icon('C:\\Windows\\System32\\cmd.exe')).toBeNull(); // sconosciuto
+    expect(await procs.icon(CHROME.toUpperCase())).toBeNull(); // non identico
+    expect(await procs.icon(CHROME)).toBe('data:image/png;base64,AA');
+    expect(asked).toEqual([CHROME]);
+  });
+
+  it('Windows: percorsi UNC rifiutati anche se in elenco (niente autenticazione SMB verso altri computer)', async () => {
+    const asked = [];
+    const getFileIcon = async (p) => { asked.push(p); return okIcon(); };
+    const unc = '\\\\evil-host\\share\\x.exe';
+    const fwd = '//evil-host/share/x.exe';
+    const procs = createProcs({ si: fakeSi([proc({ path: unc }), proc({ pid: 12, path: fwd })]), run: fakeRun([]), platform: 'win32', getFileIcon });
+    await procs.list();
+    expect(await procs.icon(unc)).toBeNull();
+    expect(await procs.icon(fwd)).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('memoria delle icone limitata (LRU)', async () => {
+    const list = Array.from({ length: 620 }, (_, i) => proc({ pid: 100 + i, name: `p${i}.exe`, path: `C:\\Apps\\p${i}.exe` }));
+    const procs = createProcs({ si: fakeSi(list), run: fakeRun([]), platform: 'win32', getFileIcon: async () => okIcon() });
+    await procs.list();
+    for (const p of list) await procs.icon(p.path);
+    expect(procs.iconCacheSize()).toBeLessThanOrEqual(procs.ICON_CACHE_MAX);
+    expect(procs.ICON_CACHE_MAX).toBe(500);
   });
 
   it('Mac: icona del pacchetto .app; i programmi fuori da un .app non hanno icona (resta quella generica)', async () => {
     const asked = [];
     // Sul Mac getFileIcon dà la stessa icona generica per ogni .app: si usa la miniatura di Quick Look.
     const getFileIcon = async () => { throw new Error('non usato sul Mac'); };
-    const getThumbnail = async (p, size) => { asked.push(p); expect(size).toEqual({ width: 32, height: 32 }); return { isEmpty: () => false, toDataURL: () => 'data:image/png;base64,BB' }; };
-    const procs = createProcs({ si: fakeSi([]), run: fakeRun([]), platform: 'darwin', getFileIcon, getThumbnail });
-    expect(await procs.icon('/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)')).toBe('data:image/png;base64,BB');
-    expect(await procs.icon('/Applications/Slack.app/Contents/MacOS/Slack')).toBe('data:image/png;base64,BB');
+    const getThumbnail = async (p, size) => { asked.push(p); expect(size).toEqual({ width: 32, height: 32 }); return okIcon('data:image/png;base64,BB'); };
+    const helper = '/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)';
+    const paths = [helper, '/Applications/Slack.app/Contents/MacOS/Slack', '/usr/libexec/logd'];
+    const procs = createProcs({ si: fakeSi(paths.map((path, i) => proc({ pid: 20 + i, name: `m${i}`, path }))), run: fakeRun([]), platform: 'darwin', getFileIcon, getThumbnail });
+    await procs.list();
+    expect(await procs.icon(helper)).toBe('data:image/png;base64,BB');
+    expect(await procs.icon(paths[1])).toBe('data:image/png;base64,BB');
     expect(asked).toEqual(['/Applications/Google Chrome.app', '/Applications/Slack.app']);
     expect(await procs.icon('/usr/libexec/logd')).toBeNull();
     expect(asked).toHaveLength(2);
