@@ -156,20 +156,22 @@ function createPerf({ si, now = Date.now, uptimeFn = () => os.uptime(), cpusFn =
       cpu: {
         load: l ? num(l.currentLoad) : null,
         perCore: l && Array.isArray(l.cpus) ? l.cpus.map((c) => num(c.load)) : [],
-        speedGHz: last.speed ? num(last.speed.avg) : null,
+        // A finestra nascosta la frequenza non viene letta: il valore in cache sarebbe vecchio, quindi null.
+        speedGHz: !hidden && last.speed ? num(last.speed.avg) : null,
         model: cpuModel,
       },
       mem: m
         ? { total: num(m.total), used: num(m.used), available: num(m.available), swapTotal: num(m.swaptotal), swapUsed: num(m.swapused) }
         : null,
       // Totali senza loopback né tunnel; l'elenco delle schede le tiene tutte (la pagina nasconde il loopback).
-      net: { rxSec: sumOrNull(counted, 'rxSec'), txSec: sumOrNull(counted, 'txSec'), ifaces },
+      // A finestra nascosta rete e disco non si leggono: la cache resta (per i tassi al ritorno) ma il campione dice null.
+      net: hidden ? null : { rxSec: sumOrNull(counted, 'rxSec'), txSec: sumOrNull(counted, 'txSec'), ifaces },
       disks: fsList.map((d) => {
         const io = ioFor(d);
         return { mount: d.mount, label: d.fs || null, size: num(d.size), used: num(d.used), readSec: io.r, writeSec: io.w };
       }),
       // Velocità disco di sistema in byte/s (somma di disksIO().disks[]), null se non disponibile.
-      diskIO: { readSec: sumKnown(devices, 'rx_sec'), writeSec: sumKnown(devices, 'wx_sec') },
+      diskIO: hidden ? null : { readSec: sumKnown(devices, 'rx_sec'), writeSec: sumKnown(devices, 'wx_sec') },
       battery: mapBattery(last.bat),
       uptime: up,
     };

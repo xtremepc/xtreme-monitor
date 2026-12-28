@@ -44,7 +44,10 @@ acquireLock({ app }).then((ok) => {
 
 // Ora di avvio dell'app (ms, arrotondata al secondo come le ore di avvio dell'elenco processi): un processo
 // con il ppid uguale al nostro pid ma partito prima è un orfano con il pid riutilizzato, non un nostro figlio.
-const SELF_START = Math.floor((Date.now() - process.uptime() * 1000) / 1000) * 1000;
+// Margine di 2 s: i processi figli di Chromium (GPU, rete) possono partire poco prima dell'istante ricavato da
+// process.uptime(); senza margine uscirebbero dall'albero dell'app in selfTree (kill.js).
+const SELF_START_MARGIN_MS = 2000;
+const SELF_START = Math.floor((Date.now() - process.uptime() * 1000) / 1000) * 1000 - SELF_START_MARGIN_MS;
 
 const INDEX_HTML = path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html');
 // Dati inclusi: nel pacchetto in Resources/data (fuori da app.asar), in sviluppo in data/.

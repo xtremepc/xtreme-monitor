@@ -59,6 +59,18 @@ describe('isProtected', () => {
     expect(isProtected({ pid: 600, name: 'Safari', path: '/Applications/Safari.app/Contents/MacOS/Safari' }, 'darwin', { selfPids: self })).toBe(false);
   });
 
+  it('selfTree con selfStart abbassato del margine: un figlio partito poco prima dell avvio entra, un orfano molto più vecchio no', () => {
+    const margin = 2000;
+    const appStart = 10000;
+    const list = [
+      { pid: 500, ppid: 1, startTime: appStart },
+      { pid: 501, ppid: 500, startTime: appStart - 1500 }, // processo Chromium partito poco prima
+      { pid: 502, ppid: 500, startTime: appStart - 60000 }, // orfano con pid riutilizzato
+    ];
+    expect([...selfTree(list, 500, appStart)].sort()).toEqual([500]);
+    expect([...selfTree(list, 500, appStart - margin)].sort()).toEqual([500, 501]);
+  });
+
   it('selfTree con selfStart: un orfano con il ppid riutilizzato (partito prima dell app) non è dell app (M1)', () => {
     const list = [
       { pid: 500, ppid: 1, startTime: 1000 }, { pid: 501, ppid: 500, startTime: 2000 },

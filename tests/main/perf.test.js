@@ -270,6 +270,31 @@ describe('perf.sample cadenze (meno processi sul Mac)', () => {
   });
 });
 
+describe('perf.sample a finestra nascosta: niente dati vecchi', () => {
+  it('net, diskIO e speedGHz sono null da nascosta; alla riapertura tornano i valori letti', async () => {
+    const si = countingSi();
+    let t = 0;
+    const perf = createPerf({ si, now: () => t, cpusFn: () => [{ times: { user: 0, nice: 0, sys: 0, irq: 0, idle: 0 } }] });
+    const vis = await perf.sample();
+    expect(vis.net).not.toBeNull();
+    expect(vis.diskIO).not.toBeNull();
+    perf.setHidden(true);
+    for (let i = 0; i < 3; i++) {
+      t += 1000;
+      const s = await perf.sample();
+      expect(s.net).toBeNull();
+      expect(s.diskIO).toBeNull();
+      expect(s.cpu.speedGHz).toBeNull();
+    }
+    perf.setHidden(false);
+    t += 1000;
+    const back = await perf.sample();
+    expect(back.net).not.toBeNull();
+    expect(back.diskIO).not.toBeNull();
+    expect(back.cpu.speedGHz).not.toBeNull();
+  });
+});
+
 describe('perf.sample totali di rete (M6)', () => {
   it('esclude loopback e tunnel virtuali dai totali, ma li elenca', async () => {
     const names = ['en0', 'lo0', 'lo', 'Loopback Pseudo-Interface 1', 'utun3', 'tun0', 'tap1', 'ipsec0', 'ppp0', 'bridge100', 'awdl0', 'llw0'];
