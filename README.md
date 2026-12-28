@@ -9,6 +9,8 @@
   Processi, connessioni su una mappa del mondo, prestazioni e sensori, con avvisi spiegati in parole semplici.
 </p>
 
+**Italiano** | [English](README.en.md)
+
 ## Download
 
 Programma gratuito, si scarica direttamente dal sito di Xtreme Pc:
