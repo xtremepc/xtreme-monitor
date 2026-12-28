@@ -21,6 +21,14 @@ function ownLevel(risk) {
   return risk.reasons.some((r) => r && OWN_CODES.has(r.code)) ? 1 : 0;
 }
 
+// Livello di una connessione verso internet come lo mostra l'app (mappa e vista Connessioni):
+// la sua prova (fino a «sospetto») o i dubbi sul programma (al massimo «da controllare»).
+export function destLevel(conn, procRisk) {
+  const own = (conn && conn.risk && conn.risk.level) || 0;
+  const pub = Boolean(conn && conn.ip && conn.ip.scope === 'public');
+  return Math.max(own, pub ? ownLevel(procRisk) : 0);
+}
+
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // conns: [{ ...Connection, ip, risk }]; procs (facoltativo): ProcInfo[] con risk.

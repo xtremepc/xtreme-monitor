@@ -1,6 +1,7 @@
 const path = require('node:path');
 const { app, ipcMain, shell } = require('electron');
 const { createStore, VIEWS } = require('./store');
+const { sanitizeFilters } = require('./resume');
 const { PAWNIO_PAGE } = require('./elevate');
 const { run } = require('./run');
 
@@ -53,7 +54,9 @@ function registerAppIpc({ procs, elevator = null, killHandler = null, store = nu
     'app:elevate': (opts) => {
       if (!elevator) return { ok: false, reason: 'failed' };
       const view = opts && typeof opts === 'object' && VIEWS.includes(opts.view) ? opts.view : undefined;
-      return elevator.elevate({ view });
+      // Filtri della sezione (ricerca, ordinamento...): solo campi noti e validi, poi di nuovo nell'elevatore.
+      const filters = view ? sanitizeFilters(view, opts.filters) : {};
+      return elevator.elevate({ view, filters });
     },
     'app:elevation': async () => ({
       platform,

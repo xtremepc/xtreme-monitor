@@ -155,4 +155,17 @@ describe('procs.icon', () => {
     expect(await procs.icon('bad')).toBeNull();
     expect(await procs.icon(null)).toBeNull();
   });
+
+  it('Mac: icona del pacchetto .app; i programmi fuori da un .app non hanno icona (resta quella generica)', async () => {
+    const asked = [];
+    // Sul Mac getFileIcon dà la stessa icona generica per ogni .app: si usa la miniatura di Quick Look.
+    const getFileIcon = async () => { throw new Error('non usato sul Mac'); };
+    const getThumbnail = async (p, size) => { asked.push(p); expect(size).toEqual({ width: 32, height: 32 }); return { isEmpty: () => false, toDataURL: () => 'data:image/png;base64,BB' }; };
+    const procs = createProcs({ si: fakeSi([]), run: fakeRun([]), platform: 'darwin', getFileIcon, getThumbnail });
+    expect(await procs.icon('/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)')).toBe('data:image/png;base64,BB');
+    expect(await procs.icon('/Applications/Slack.app/Contents/MacOS/Slack')).toBe('data:image/png;base64,BB');
+    expect(asked).toEqual(['/Applications/Google Chrome.app', '/Applications/Slack.app']);
+    expect(await procs.icon('/usr/libexec/logd')).toBeNull();
+    expect(asked).toHaveLength(2);
+  });
 });

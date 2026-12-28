@@ -44,4 +44,26 @@ describe('router delle viste', () => {
     expect(() => r.show('a')).not.toThrow();
     expect(() => r.update({})).not.toThrow();
   });
+
+  it('filters(): i filtri della vista attiva per la ripresa dopo «Sblocca tutto»', () => {
+    const { document } = new JSDOM('<main></main>').window;
+    const a = { ...fakeView(), getFilters: () => ({ q: 'x' }) };
+    const b = fakeView();
+    const r = createRouter({ el: document.querySelector('main'), views: { a, b }, ctx: {} });
+    expect(r.filters()).toBe(null);
+    r.show('a');
+    expect(r.filters()).toEqual({ q: 'x' });
+    r.show('b');
+    expect(r.filters()).toBe(null);
+  });
+
+  it('stessa vista con parametri: li passa a setParams senza rimontare', () => {
+    const { document } = new JSDOM('<main></main>').window;
+    const a = { ...fakeView(), setParams: vi.fn() };
+    const r = createRouter({ el: document.querySelector('main'), views: { a }, ctx: {} });
+    r.show('a');
+    r.show('a', { pid: 3 });
+    expect(a.mount).toHaveBeenCalledTimes(1);
+    expect(a.setParams).toHaveBeenCalledWith({ pid: 3 });
+  });
 });

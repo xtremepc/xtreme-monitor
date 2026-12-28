@@ -54,7 +54,8 @@ function displayName(proc, { descriptions = {}, platform } = {}) {
   return name.replace(/\.exe$/i, '');
 }
 
-function createProcs({ si, run, platform, getFileIcon, now = Date.now, stat = (p) => fsp.stat(p) }) {
+// getThumbnail (Mac): miniatura di Quick Look (nativeImage.createThumbnailFromPath), l'unica che dà l'icona vera di un .app.
+function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now = Date.now, stat = (p) => fsp.stat(p) }) {
   const descriptions = {};       // percorso -> descrizione | null (chiesta una sola volta)
   const companies = {};          // percorso -> CompanyName | null (Windows)
   const isFile = new Map();      // Mac: candidato -> è un file?
@@ -182,10 +183,22 @@ function createProcs({ si, run, platform, getFileIcon, now = Date.now, stat = (p
   async function icon(path) {
     if (!str(path)) return null;
     if (icons.has(path)) return icons.get(path);
+    // Mac: l'icona vera è quella del pacchetto .app più esterno (Chrome, non il suo aiutante); un programma
+    // fuori da un .app (demoni di sistema) avrebbe solo l'icona nera generica degli eseguibili: nessuna icona.
+    let target = path;
+    if (platform === 'darwin') {
+      const i = path.indexOf('.app/');
+      target = i > 0 ? path.slice(0, i + 4) : null;
+    }
+    if (!target) { icons.set(path, null); return null; }
     let url = null;
     try {
-      const img = await getFileIcon(path, { size: 'small' });
-      url = img && typeof img.toDataURL === 'function' ? img.toDataURL() : null;
+      // 32 px: nitida sugli schermi ad alta densità e nel dettaglio (28 px); in tabella si mostra a 16 px.
+      const img = platform === 'darwin' && getThumbnail
+        ? await getThumbnail(target, { width: 32, height: 32 })
+        : await getFileIcon(target, { size: 'normal' });
+      const empty = img && typeof img.isEmpty === 'function' && img.isEmpty();
+      url = img && !empty && typeof img.toDataURL === 'function' ? img.toDataURL() : null;
     } catch {
       url = null;
     }

@@ -1,11 +1,12 @@
 // Dati finti per lo sviluppo, il test di fumo e le immagini del sito (XM_FAKE_DATA=1).
 // Sostituiscono tutte le fonti vere del processo principale con dati deterministici e realistici:
-// ~25 processi, ~60 connessioni verso ~8 paesi, un avviso sospetto (IP in lista) e uno da controllare
+// ~350 processi (tanti servizi e aiutanti senza rete, come su un PC vero), ~60 connessioni verso ~8 paesi, un avviso sospetto (IP in lista) e uno da controllare
 // (AnyDesk), sensori con la GPU. XM_FAKE_PLATFORM=win|mac sceglie la variante (Windows: manca la
 // temperatura della CPU perché serve PawnIO). I valori si muovono piano nel tempo, così i grafici vivono.
 // I livelli di rischio e gli avvisi escono dal motore vero (risk.js), con firme e posizioni finte.
 // Gli IP «cattivi» sono indirizzi di documentazione (RFC 5737): nessun server reale viene accusato.
 const { assess, connKey } = require('./risk');
+const { isProtected, selfTree } = require('./kill');
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
@@ -130,6 +131,108 @@ function procTable(win) {
   ];
 }
 
+// Programmi «che non rispondono»: la chiusura gentile non basta (needs_force), serve quella forzata.
+const HUNG = new Set(['WINWORD.EXE', 'Microsoft Word']);
+const FILLER_TARGET = 350; // processi in tutto, per provare la tabella virtuale
+
+// Processi in più senza connessioni: servizi di sistema e aiutanti delle app, firmati e nelle cartelle giuste,
+// quindi mai segnalati. Pid da 10000 in su, stesso formato della tabella principale.
+function fillerTable(win, count) {
+  const U = win ? 'Mario' : 'mario';
+  const MSW = SIGNED('Microsoft Windows');
+  const MSC = SIGNED('Microsoft Corporation');
+  const APPLE = SIGNED('Software Signing');
+  const S32 = 'C:\\Windows\\System32';
+  const PF = 'C:\\Program Files';
+  const LA = `C:\\Users\\${U}\\AppData\\Local`;
+  // [nome, nome comprensibile, percorso, utente, firma, quante copie]
+  const kinds = win ? [
+    ['svchost.exe', 'Servizi di Windows', `${S32}\\svchost.exe`, 'SYSTEM', MSW, 70],
+    ['svchost.exe', 'Servizi di Windows', `${S32}\\svchost.exe`, 'LOCAL SERVICE', MSW, 18],
+    ['RuntimeBroker.exe', 'Runtime Broker', `${S32}\\RuntimeBroker.exe`, U, MSW, 12],
+    ['conhost.exe', 'Finestra console', `${S32}\\conhost.exe`, U, MSW, 10],
+    ['dllhost.exe', 'COM Surrogate', `${S32}\\dllhost.exe`, U, MSW, 6],
+    ['backgroundTaskHost.exe', 'Attività in background', `${S32}\\backgroundTaskHost.exe`, U, MSW, 5],
+    ['WmiPrvSE.exe', 'Strumentazione WMI', `${S32}\\wbem\\WmiPrvSE.exe`, 'NETWORK SERVICE', MSW, 4],
+    ['spoolsv.exe', 'Spooler di stampa', `${S32}\\spoolsv.exe`, 'SYSTEM', MSW, 1],
+    ['SearchIndexer.exe', 'Indicizzazione di Windows', `${S32}\\SearchIndexer.exe`, 'SYSTEM', MSW, 1],
+    ['audiodg.exe', 'Audio di Windows', `${S32}\\audiodg.exe`, 'LOCAL SERVICE', MSW, 1],
+    ['fontdrvhost.exe', 'Driver dei caratteri', `${S32}\\fontdrvhost.exe`, 'UMFD-0', MSW, 2],
+    ['sihost.exe', 'Shell Infrastructure Host', `${S32}\\sihost.exe`, U, MSW, 1],
+    ['taskhostw.exe', 'Processo host per le attività', `${S32}\\taskhostw.exe`, U, MSW, 2],
+    ['ctfmon.exe', 'Caricatore CTF', `${S32}\\ctfmon.exe`, U, MSW, 1],
+    ['SearchHost.exe', 'Ricerca', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe', U, MSW, 1],
+    ['StartMenuExperienceHost.exe', 'Start', 'C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe', U, MSW, 1],
+    ['TextInputHost.exe', 'Input di testo', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe', U, MSW, 1],
+    ['chrome.exe', 'Google Chrome', `${PF}\\Google\\Chrome\\Application\\chrome.exe`, U, SIGNED('Google LLC'), 38],
+    ['msedgewebview2.exe', 'Microsoft Edge WebView2', 'C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application\\131.0.2903.70\\msedgewebview2.exe', U, MSC, 22],
+    ['ms-teams.exe', 'Microsoft Teams', `${PF}\\WindowsApps\\MSTeams_24295.605.3225.8804_x64__8wekyb3d8bbwe\\ms-teams.exe`, U, MSC, 6],
+    ['steamwebhelper.exe', 'Steam', 'C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win7x64\\steamwebhelper.exe', U, SIGNED('Valve Corp.'), 7],
+    ['Discord.exe', 'Discord', `${LA}\\Discord\\app-1.0.9172\\Discord.exe`, U, SIGNED('Discord Inc.'), 5],
+    ['Spotify.exe', 'Spotify', `C:\\Users\\${U}\\AppData\\Roaming\\Spotify\\Spotify.exe`, U, SIGNED('Spotify AB'), 4],
+    ['NVDisplay.Container.exe', 'NVIDIA Display Container', 'C:\\Windows\\System32\\DriverStore\\FileRepository\\nv_dispi.inf_amd64_0d2a1c2f8d5e4b1a\\Display.NvContainer\\NVDisplay.Container.exe', 'SYSTEM', SIGNED('NVIDIA Corporation'), 2],
+    ['OfficeClickToRun.exe', 'Microsoft Office Click-to-Run', `${PF}\\Common Files\\microsoft shared\\ClickToRun\\OfficeClickToRun.exe`, 'SYSTEM', MSC, 1],
+    ['WINWORD.EXE', 'Microsoft Word', `${PF}\\Microsoft Office\\root\\Office16\\WINWORD.EXE`, U, MSC, 1],
+    ['Widgets.exe', 'Widget di Windows', `${PF}\\WindowsApps\\MicrosoftWindows.Client.WebExperience_524.33200.0.0_x64__cw5n1h2txyewy\\Dashboard\\Widgets.exe`, U, MSC, 1],
+    ['PhoneExperienceHost.exe', 'Collegamento al telefono', `${PF}\\WindowsApps\\Microsoft.YourPhone_1.24102.95.0_x64__8wekyb3d8bbwe\\PhoneExperienceHost.exe`, U, MSC, 1],
+    ['SecurityHealthSystray.exe', 'Sicurezza di Windows', `${S32}\\SecurityHealthSystray.exe`, U, MSW, 1],
+  ] : [
+    ['Google Chrome Helper (Renderer)', 'Google Chrome (pagina web)', '/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0.6778.86/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)', U, SIGNED('Developer ID Application: Google LLC (EQHXZ8M8AV)'), 34],
+    ['Google Chrome Helper', 'Google Chrome (aiutante)', '/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/131.0.6778.86/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper', U, SIGNED('Developer ID Application: Google LLC (EQHXZ8M8AV)'), 8],
+    ['com.apple.WebKit.WebContent', 'Safari (pagina web)', '/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent', U, APPLE, 12],
+    ['Slack Helper (Renderer)', 'Slack (pagina)', '/Applications/Slack.app/Contents/Frameworks/Slack Helper (Renderer).app/Contents/MacOS/Slack Helper (Renderer)', U, SIGNED('Developer ID Application: Slack Technologies, Inc. (BQR82RBBHL)'), 5],
+    ['Code Helper (Renderer)', 'Visual Studio Code (pagina)', '/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)', U, SIGNED('Developer ID Application: Microsoft Corporation (UBF8T346G9)'), 6],
+    ['Microsoft Word', 'Microsoft Word', '/Applications/Microsoft Word.app/Contents/MacOS/Microsoft Word', U, SIGNED('Developer ID Application: Microsoft Corporation (UBF8T346G9)'), 1],
+    ...['mdworker_shared', 'mds', 'distnoted', 'cfprefsd', 'trustd', 'secd', 'lsd', 'sharingd', 'bird', 'useractivityd', 'rapportd', 'corespeechd',
+      'pboard', 'nsurlsessiond', 'tccd', 'contactsd', 'CalendarAgent', 'akd', 'identityservicesd', 'imagent', 'assistantd', 'suggestd', 'photoanalysisd',
+      'mediaanalysisd', 'knowledge-agent', 'triald', 'ContextStoreAgent', 'locationd', 'bluetoothd', 'airportd', 'coreaudiod', 'powerd', 'logd',
+      'configd', 'opendirectoryd', 'notifyd', 'securityd', 'diskarbitrationd', 'fseventsd', 'runningboardd', 'syslogd', 'kernelmanagerd',
+      'mDNSResponder', 'symptomsd', 'apsd', 'timed', 'thermalmonitord', 'containermanagerd', 'backupd', 'softwareupdated', 'remindd',
+      'spotlightknowledged', 'diagnosticd', 'ReportCrash', 'sysmond', 'usbd', 'audioclocksyncd', 'wifid', 'searchpartyd', 'nehelper',
+      'endpointsecurityd', 'syspolicyd', 'amfid', 'watchdogd', 'fontd', 'iconservicesagent', 'UserEventAgent', 'coreservicesd', 'launchservicesd',
+      'WindowManager', 'ControlCenter', 'NotificationCenter', 'Spotlight', 'TextInputMenuAgent', 'universalaccessd', 'AirPlayUIAgent', 'talagent',
+      'ViewBridgeAuxiliary', 'QuickLookUIService', 'SafariBookmarksSyncAgent', 'CommCenter', 'cloudphotod', 'mobileassetd', 'storagekitd',
+      'dasd', 'deleted', 'ctkd', 'colorsync.displayservices', 'trustdFileHelper', 'biomesyncd', 'siriknowledged', 'familycircled',
+      'gamecontrollerd', 'screensharingd', 'appleeventsd', 'sandboxd', 'authd', 'coreduetd', 'lockoutagent', 'cmfsyncagent', 'askpermissiond',
+      'betaenrollmentd', 'chronod', 'avconferenced', 'parsecd', 'distnoted', 'cfprefsd', 'trustd', 'secinitd', 'xpcproxy', 'mdworker_shared',
+      'mdworker_shared', 'mdworker_shared', 'com.apple.geod', 'com.apple.siri.embeddedspeech', 'com.apple.CloudDocs.iCloudDriveFileProvider',
+      'com.apple.dock.extra', 'com.apple.hiservices-xpcservice', 'com.apple.PressAndHold', 'com.apple.appkit.xpc.openAndSavePanelService',
+      'nfcd', 'nearbyd', 'proactived', 'reversetemplated', 'routined', 'seserviced', 'spindump', 'studentd', 'tipsd', 'translationd',
+      'unifiedassetframeworkd', 'videosubscriptionsd', 'weatherd', 'webprivacyd', 'wifianalyticsd', 'wifip2pd', 'accessoryupdaterd',
+      'adprivacyd', 'amsaccountsd', 'amsengagementd', 'appstoreagent', 'audioanalyticsd', 'bluetoothuserd', 'callservicesd', 'cdpd',
+      'cloudpaird', 'coreauthd', 'corebrightnessd', 'coreidvd', 'coreparsec', 'diagnostics_agent', 'diskmanagementd', 'donotdisturbd',
+      'extensionkitservice', 'feedbackd', 'findmydeviced', 'followupd', 'fudHelperAgent', 'gamepolicyd', 'homed', 'intelligenceplatformd',
+      'keychainsharingmessagingd', 'linkd', 'mediaremoted', 'memoryanalyticsd', 'networkserviceproxy', 'newsd', 'passd', 'progressd',
+      'rtcreportingd', 'sharedfilelistd', 'shortcuts', 'sociallayerd', 'stocks', 'swcd', 'transparencyd', 'usernoted', 'voicememod',
+      'wallpaper', 'watchlistd', 'mds_stores', 'mdbulkimport', 'secd', 'lsd', 'pkd', 'nesessionmanager', 'filecoordinationd', 'revisiond',
+    ].map((n, i) => {
+      const sys = ['powerd', 'logd', 'configd', 'opendirectoryd', 'notifyd', 'securityd', 'diskarbitrationd', 'fseventsd', 'runningboardd',
+        'syslogd', 'kernelmanagerd', 'mDNSResponder', 'airportd', 'locationd', 'bluetoothd', 'coreaudiod', 'watchdogd', 'amfid', 'syspolicyd',
+        'sandboxd', 'authd', 'endpointsecurityd', 'timed', 'thermalmonitord', 'softwareupdated', 'backupd', 'usbd', 'diagnosticd'].includes(n);
+      const dir = /^[A-Z]/.test(n) && !n.startsWith('com.') ? '/System/Library/CoreServices' : '/usr/libexec';
+      return [n, n, `${dir}/${n}`, sys ? 'root' : (i % 9 === 0 ? `_${n.slice(0, 8).toLowerCase()}` : U), APPLE, 1];
+    }),
+  ];
+  const out = [];
+  let pid = 10000;
+  let i = 0;
+  while (out.length < count) {
+    const [name, displayName, path, user, sign, copies] = kinds[i % kinds.length];
+    const round = Math.floor(i / kinds.length);
+    // Al primo giro tutte le copie richieste; dopo, una copia in più solo per i tipi che ne hanno già tante
+    // (servizi, schede del browser), finché non si arriva al numero voluto. I programmi unici restano unici.
+    const n = round === 0 ? copies : (copies > 1 ? 1 : 0);
+    for (let k = 0; k < n && out.length < count; k++) {
+      pid += 4 + ((out.length * 7) % 5) * 4;
+      const cpu = Math.round(((out.length * 37) % 11) / 40 * 10) / 10; // 0..0,3
+      const memMB = 4 + ((out.length * 53) % 97) + (/chrome|webview|Helper|WebContent|teams/i.test(name) ? 60 : 0);
+      out.push([pid, win ? 920 : 1, name, displayName, path, user, cpu, memMB, sign, []]);
+    }
+    i++;
+  }
+  return out;
+}
+
 function ipInfoOf(key) {
   const r = R[key];
   const c = COUNTRIES[r[2]];
@@ -148,11 +251,15 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
   const nodePlatform = win ? 'win32' : 'darwin';
   const t0 = now();
   const startEpoch = t0 - 3 * 3600 * 1000;
-  const table = procTable(win);
+  const base = procTable(win);
+  // L'app stessa resta l'ultima riga della tabella principale; i processi in più vanno prima.
+  const self = base[base.length - 1];
+  const table = [...base.slice(0, -1), ...fillerTable(win, FILLER_TARGET - base.length), self];
+  const U = win ? 'Mario' : 'mario';
   const env = win
     ? { USERPROFILE: 'C:\\Users\\Mario', TEMP: 'C:\\Users\\Mario\\AppData\\Local\\Temp', TMP: 'C:\\Users\\Mario\\AppData\\Local\\Temp', LOCALAPPDATA: 'C:\\Users\\Mario\\AppData\\Local', SystemRoot: 'C:\\Windows' }
     : { HOME: '/Users/mario' };
-  const selfPid = table[table.length - 1][0];
+  const selfPid = self[0];
   const killed = new Set();
   let elevated = false;
   const sec = () => (now() - t0) / 1000;
@@ -164,12 +271,19 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
       cpu: Math.round(cpu * (0.6 + wave(s, i, 11) * 0.8) * 10) / 10,
       memBytes: Math.round(memMB * MB * (0.97 + wave(s, i + 40, 40) * 0.06)),
       diskSec: win ? Math.round(wave(s, i + 7, 9) * 40000 * (cpu > 1 ? 4 : 1)) : null,
-      startTime: startEpoch + i * 61000,
+      startTime: startEpoch + i * 29000,
       company: win && path ? (sign && sign.publisher ? sign.publisher : null) : null,
       conns: 0,
       sign,
-      protected: pid === selfPid || pid < 1000,
-    }));
+      protected: false,
+    })); // i protetti si calcolano in snapshot(), come nel processo principale
+  }
+
+  // Protetti come in main.js: processi vitali (kill.js), l'app stessa e i suoi figli.
+  function markProtected(list) {
+    const selfPids = selfTree(list, selfPid);
+    for (const p of list) p.protected = isProtected(p, nodePlatform, { selfPids, env });
+    return list;
   }
 
   function rawConns() {
@@ -209,7 +323,7 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
 
   // Un solo giro: processi, connessioni, rischio, avvisi (coerenti tra loro).
   function snapshot() {
-    const procs = rawProcs();
+    const procs = markProtected(rawProcs());
     const conns = rawConns();
     const counts = new Map();
     for (const c of conns) if (c.remoteAddr) counts.set(c.pid, (counts.get(c.pid) || 0) + 1);
@@ -298,12 +412,22 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
     stop: () => {},
   };
 
-  // Al posto di kill.js: protetti e app stessa rifiutati, gli altri si «chiudono» davvero dall'elenco.
-  async function kill(target) {
+  // Al posto di kill.js: protetti e app stessa rifiutati; i processi di altri utenti chiedono i permessi
+  // (Windows: «Sblocca tutto»; Mac: la password, admin:true); Word «non risponde» e va chiuso forzando.
+  // Gli altri si «chiudono» davvero dall'elenco.
+  async function kill(target, opts = {}) {
     const pid = target && Number.isInteger(target.pid) ? target.pid : null;
-    const p = table.find((r) => r[0] === pid);
-    if (!p || killed.has(pid)) return { ok: false, reason: 'gone' };
-    if (pid === selfPid || pid < 1000) return { ok: false, reason: 'protected' };
+    const r = table.find((row) => row[0] === pid);
+    if (!r || killed.has(pid)) return { ok: false, reason: 'gone' };
+    const [, ppid, name, , path, user] = r;
+    const all = table.filter((row) => !killed.has(row[0])).map((row) => ({ pid: row[0], ppid: row[1] }));
+    if (pid === selfPid || isProtected({ pid, ppid, name, path }, nodePlatform, { selfPids: selfTree(all, selfPid), env })) {
+      return { ok: false, reason: 'protected' };
+    }
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const allowed = win ? elevated : o.admin === true;
+    if (user !== U && !allowed) return { ok: false, reason: 'needs_admin' };
+    if (HUNG.has(name) && o.force !== true) return { ok: false, reason: 'needs_force' };
     killed.add(pid);
     return { ok: true };
   }

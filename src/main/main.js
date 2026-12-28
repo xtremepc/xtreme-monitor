@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const dns = require('node:dns');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, nativeImage, session, shell } = require('electron');
 const { resolveDataDir } = require('./paths');
 
 const si = require('systeminformation');
@@ -268,7 +268,8 @@ function start() {
     setupMenu();
     // Dati finti solo in sviluppo: l'app impacchettata li ignora.
     if (!app.isPackaged && process.env.XM_FAKE_DATA === '1') { startFake(); return; }
-    const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o) });
+    const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o),
+      getThumbnail: (p, size) => nativeImage.createThumbnailFromPath(p, size) });
     const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
     let sensors = null;
     // «Sblocca tutto»: Windows riavvia l'app come amministratore, Mac avvia il ciclo lsof di root.

@@ -1,7 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-
-const VIEWS = ['overview', 'processes', 'connections', 'performance'];
+const { VIEWS, sanitizeResume } = require('./resume');
 
 const DEFAULTS = {
   language: null,
@@ -13,11 +12,10 @@ const DEFAULTS = {
 // Rende valide le preferenze: scarta i campi di tipo sbagliato.
 function sanitize(raw) {
   const p = raw && typeof raw === 'object' ? raw : {};
-  const resume = p.resumeAfterElevate;
   return {
     language: p.language === 'it' || p.language === 'en' ? p.language : null,
     lastView: VIEWS.includes(p.lastView) ? p.lastView : DEFAULTS.lastView,
-    resumeAfterElevate: resume && typeof resume === 'object' && !Array.isArray(resume) ? resume : null,
+    resumeAfterElevate: sanitizeResume(p.resumeAfterElevate),
     lastUpdateCheck: Number.isFinite(p.lastUpdateCheck) ? p.lastUpdateCheck : 0,
   };
 }

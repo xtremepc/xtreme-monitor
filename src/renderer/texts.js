@@ -16,7 +16,11 @@ export const SENSOR_WHAT = ['cpu.temp', 'cpu.power', 'cpu.clocks', 'gpu', 'gpu.l
 export const FOLDERS = ['temp', 'downloads'];
 export const LEVELS = ['ok', 'warn', 'bad'];
 // Contatori con singolare e plurale: chiave.one / chiave.other.
-export const PLURALS = ['count.conns', 'count.procs', 'count.countries'];
+export const PLURALS = ['count.conns', 'count.procs', 'count.countries', 'count.alerts'];
+// Stati delle connessioni (src/main/conns: netstat.js e lsof.js).
+export const CONN_STATES = ['established', 'listen', 'time_wait', 'close_wait', 'syn_sent', 'other', 'unknown'];
+// Esiti della firma (src/main/signature.js) + «in corso» quando non è ancora arrivata.
+export const SIGN_STATES = ['signed', 'signed.anon', 'unsigned', 'unknown', 'pending'];
 
 export function textKeys() {
   return [
@@ -28,6 +32,8 @@ export function textKeys() {
     ...FOLDERS.map((f) => `folder.${f}`),
     ...LEVELS.map((l) => `level.${l}`),
     ...PLURALS.flatMap((k) => [`${k}.one`, `${k}.other`]),
+    ...CONN_STATES.map((s) => `state.${s}`),
+    ...SIGN_STATES.map((s) => `sign.${s}`),
   ];
 }
 
@@ -53,6 +59,16 @@ export function tn(t, key, n, fmt = String) {
 }
 
 export const levelKey = (level) => `level.${LEVELS[level] || 'ok'}`;
+
+export const stateKey = (state) => `state.${CONN_STATES.includes(state) ? state : 'unknown'}`;
+
+// Firma in una frase: «Firmato da Google LLC», «Non firmato»...
+export function signText(t, sign) {
+  if (!sign) return t('sign.pending');
+  if (sign.status === 'signed') return sign.publisher ? t('sign.signed', { publisher: sign.publisher }) : t('sign.signed.anon');
+  if (sign.status === 'unsigned') return t('sign.unsigned');
+  return t('sign.unknown');
+}
 
 // Frase di un motivo. extra.country: paese delle connessioni del processo (per il controllo remoto).
 export function reasonText(t, reason, { lang = 'it', country = null } = {}) {

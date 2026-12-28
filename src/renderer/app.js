@@ -5,6 +5,8 @@ import { createRouter } from './router.js';
 import { systemHome } from './home.js';
 import { icon } from './dom.js';
 import * as overview from './views/overview.js';
+import * as processes from './views/processes.js';
+import * as connections from './views/connections.js';
 import { createPlaceholder } from './views/placeholder.js';
 import it from './locales/it.json';
 import en from './locales/en.json';
@@ -76,7 +78,8 @@ async function start() {
     unlockBtn.disabled = true;
     unlockSub.textContent = t('unlock.working');
     let r;
-    try { r = await xm.app.elevate({ view: router.current() }); } catch { r = { ok: false, reason: 'failed' }; }
+    // Windows riavvia l'app: si salvano la sezione e i suoi filtri (ricerca, ordinamento...), validati nel principale.
+    try { r = await xm.app.elevate({ view: router.current(), filters: router.filters() || undefined }); } catch { r = { ok: false, reason: 'failed' }; }
     unlocking = false;
     unlockBtn.disabled = false;
     unlockSub.textContent = subText();
@@ -105,8 +108,8 @@ async function start() {
     ctx,
     views: {
       overview,
-      processes: createPlaceholder('nav.processes'),
-      connections: createPlaceholder('nav.connections'),
+      processes,
+      connections,
       performance: createPlaceholder('nav.performance'),
       info: info2,
     },
@@ -130,8 +133,11 @@ async function start() {
     });
   }
 
+  // Dopo «Sblocca tutto» (Windows): stessa sezione con gli stessi filtri (le viste li ricontrollano).
   const resume = info.resume && SAVED_VIEWS.includes(info.resume.view) ? info.resume.view : null;
-  router.show(resume || (SAVED_VIEWS.includes(prefs && prefs.lastView) ? prefs.lastView : 'overview'));
+  const resumeFilters = resume && info.resume.filters && typeof info.resume.filters === 'object' ? info.resume.filters : null;
+  if (resume) router.show(resume, resumeFilters ? { filters: resumeFilters } : {});
+  else router.show(SAVED_VIEWS.includes(prefs && prefs.lastView) ? prefs.lastView : 'overview');
   await refreshElevation();
   // Mac: lo sblocco dura finché il ciclo di root scrive dati freschi; si ricontrolla ogni 15 s.
   if (platform === 'darwin') setInterval(refreshElevation, 15000);

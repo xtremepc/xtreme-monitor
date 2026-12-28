@@ -3,11 +3,19 @@ import { createFake } from '../../src/main/fake';
 
 describe('dati finti (XM_FAKE_DATA)', () => {
   for (const platform of ['win', 'mac']) {
-    it(`${platform}: ~25 processi, ~60 connessioni, ~8 paesi, forme giuste`, () => {
+    it(`${platform}: ~350 processi, ~60 connessioni, ~8 paesi, forme giuste`, () => {
       const f = createFake({ platform, now: () => 1_000_000 });
       const s = f.snapshot();
-      expect(s.procs.length).toBeGreaterThanOrEqual(22);
-      expect(s.procs.length).toBeLessThanOrEqual(30);
+      expect(s.procs.length).toBeGreaterThanOrEqual(330);
+      expect(s.procs.length).toBeLessThanOrEqual(380);
+      expect(new Set(s.procs.map((p) => p.pid)).size).toBe(s.procs.length);
+      // Protetti calcolati come nel processo principale (kill.js): processi vitali e l'app stessa.
+      const prot = s.procs.filter((p) => p.protected).map((p) => p.name);
+      expect(prot).toContain(platform === 'win' ? 'csrss.exe' : 'WindowServer');
+      expect(prot.some((n) => /Xtreme Monitor/.test(n))).toBe(true);
+      expect(s.procs.find((p) => /chrome/i.test(p.name)).protected).toBe(false);
+      // Molti processi in più, mai segnalati: restano i due avvisi di sempre.
+      expect(s.alerts.filter((a) => a.level >= 1)).toHaveLength(2);
       expect(s.conns.length).toBeGreaterThanOrEqual(50);
       expect(s.conns.length).toBeLessThanOrEqual(70);
       const countries = new Set(s.conns.filter((c) => c.ip && c.ip.scope === 'public').map((c) => c.ip.countryCode));
@@ -59,5 +67,26 @@ describe('dati finti (XM_FAKE_DATA)', () => {
     expect(await f.kill({ pid })).toEqual({ ok: true });
     expect(f.snapshot().procs.some((p) => p.pid === pid)).toBe(false);
     expect(await f.kill({ pid })).toEqual({ ok: false, reason: 'gone' });
+  });
+
+  it('chiusura: un programma che non risponde chiede la chiusura forzata', async () => {
+    for (const platform of ['win', 'mac']) {
+      const f = createFake({ platform });
+      const word = f.snapshot().procs.find((p) => /word/i.test(p.name));
+      expect(await f.kill({ pid: word.pid }, { force: false })).toEqual({ ok: false, reason: 'needs_force' });
+      expect(await f.kill({ pid: word.pid }, { force: true })).toEqual({ ok: true });
+    }
+  });
+
+  it('chiusura: processi di altri utenti chiedono i permessi', async () => {
+    const win = createFake({ platform: 'win' });
+    const svc = win.snapshot().procs.find((p) => p.user === 'SYSTEM' && !p.protected);
+    expect(await win.kill({ pid: svc.pid }, {})).toEqual({ ok: false, reason: 'needs_admin' });
+    await win.elevator.elevate();
+    expect(await win.kill({ pid: svc.pid }, {})).toEqual({ ok: true });
+    const mac = createFake({ platform: 'mac' });
+    const root = mac.snapshot().procs.find((p) => p.user === 'root' && !p.protected);
+    expect(await mac.kill({ pid: root.pid }, {})).toEqual({ ok: false, reason: 'needs_admin' });
+    expect(await mac.kill({ pid: root.pid }, { admin: true })).toEqual({ ok: true });
   });
 });

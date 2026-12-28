@@ -59,7 +59,7 @@ describe('Panoramica', () => {
     const more = el.querySelector('.alerts-more');
     expect(more.textContent).toBe(t('alerts.more', { n: 1 }));
     more.click();
-    expect(nav).toEqual(['processes']);
+    expect(nav).toEqual(['processes']); // con i parametri: vedi processes.test.js
     overview.unmount();
   });
 });

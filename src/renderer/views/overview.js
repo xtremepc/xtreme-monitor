@@ -5,7 +5,7 @@ import { createLineChart } from '../chart.js';
 import { fmtPct, fmtTemp, fmtRate, fmtBytesParts, fmtCount } from '../format.js';
 import { countryName, centroidOf, alertSummary, levelKey, tn, LEVELS } from '../texts.js';
 import { h, setText, setStyle, icon, LEVEL_ICON } from '../dom.js';
-import { confirmKill, showDetails, showPawnio } from './dialogs.js';
+import { showPawnio } from './dialogs.js';
 import worldDots from '../../../data/world-dots.json';
 
 // GPU dedicata: NVIDIA, AMD Radeon RX/Pro, Intel Arc. Le integrate (Intel UHD/Iris, Radeon Graphics, Apple) no.
@@ -380,6 +380,11 @@ function countryOfPid(state, pid) {
   return best ? countryName(best, S.ctx.lang) : null;
 }
 
+// Parametri per aprire un processo nella vista Processi (pid + ora di avvio, se nota).
+function procParams(pid, p) {
+  return p && p.startTime !== undefined && p.startTime !== null ? { pid, startTime: p.startTime } : { pid };
+}
+
 function renderAlerts(state) {
   const { t, lang } = S.ctx;
   const A = S.A;
@@ -420,29 +425,32 @@ function renderAlerts(state) {
     const canKill = it.a.level === 2 && it.p && !it.p.protected;
     const btn = h('button', `btn ${canKill ? 'btn-danger' : 'btn-dark'}`, canKill ? t('alert.kill') : t('alert.details'));
     btn.type = 'button';
-    btn.addEventListener('click', () => {
-      if (canKill) confirmKill(S.ctx, it.p);
-      else showDetails(S.ctx, it.p, it.a, { country: it.country });
-    });
+    // Entrambi aprono Processi con il programma scelto e il suo dettaglio; «Chiudi» apre anche la conferma.
+    btn.addEventListener('click', () => S.ctx.navigate('processes', canKill ? { ...procParams(it.a.pid, it.p), kill: true } : procParams(it.a.pid, it.p)));
     // Anche per i sospetti i motivi completi sono a un clic: sul nome.
     if (canKill) {
       title.classList.add('is-link');
       title.tabIndex = 0;
       title.setAttribute('role', 'button');
       title.title = t('alert.details');
-      const open = () => showDetails(S.ctx, it.p, it.a, { country: it.country });
+      const open = () => S.ctx.navigate('processes', procParams(it.a.pid, it.p));
       title.addEventListener('click', open);
       title.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     }
     card.append(body, btn);
     A.append(card);
   }
-  // Altri avvisi oltre i 2 mostrati: collegamento alla vista Processi.
+  // Altri avvisi oltre i 2 mostrati: Processi ordinati per rischio, con il primo avviso non mostrato aperto.
   if (more > 0) {
+    const shown = new Set(items.map((i) => i.a.pid));
+    const next = [...list].sort((a, b) => b.level - a.level).find((a) => !shown.has(a.pid));
     const link = h('button', 'alerts-more');
     link.type = 'button';
     link.append(h('span', null, t('alerts.more', { n: fmtCount(more) })), icon('chevron'));
-    link.addEventListener('click', () => S.ctx.navigate('processes'));
+    link.addEventListener('click', () => S.ctx.navigate('processes', {
+      ...(next ? procParams(next.pid, procs.get(next.pid)) : {}),
+      filters: { sortKey: 'risk', sortDir: 'desc' },
+    }));
     A.append(link);
   }
 }

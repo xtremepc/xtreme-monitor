@@ -5,6 +5,7 @@
 const nodeFs = require('node:fs');
 const crypto = require('node:crypto');
 const { appleScriptString } = require('./kill');
+const { sanitizeResume } = require('./resume');
 
 const PAWNIO_PAGE = 'https://pawnio.eu';
 const PAWNIO_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\PawnIO';
@@ -92,7 +93,7 @@ function createElevator({
   let macFile = null;
   let loopPid = null;
 
-  async function elevateWin({ view } = {}) {
+  async function elevateWin({ view, filters } = {}) {
     const exe = env.PORTABLE_EXECUTABLE_FILE || execPath;
     const argList = app.isPackaged ? [ELEVATED_ARG] : [app.getAppPath(), ELEVATED_ARG];
     // Start-Process unisce gli argomenti con spazi: ognuno va tra virgolette (un percorso Windows non ne contiene).
@@ -103,11 +104,13 @@ function createElevator({
     const r = await run('powershell', [...PS, encodePs(elevateScript(data))], { timeout: PROMPT_TIMEOUT_MS });
     const out = `${r.stdout || ''}\n${r.stderr || ''}`;
     if (r.ok && /XM_OK/.test(out)) {
-      // Sezione aperta salvata prima di chiudere: la nuova copia la legge solo dopo aver preso il blocco.
-      // L'UAC è accettato e la copia amministratore è partita: questa si chiude comunque, anche se il salvataggio fallisce.
+      // Sezione aperta (e i suoi filtri, ripuliti) salvata prima di chiudere: la nuova copia la legge solo dopo
+      // aver preso il blocco. L'UAC è accettato e la copia amministratore è partita: questa si chiude comunque,
+      // anche se il salvataggio fallisce.
       try {
         const v = typeof view === 'string' ? view : store.get().lastView;
-        store.set({ lastView: v, resumeAfterElevate: { view: v, at: now() } });
+        const resume = sanitizeResume({ view: v, at: now(), filters });
+        store.set({ lastView: v, resumeAfterElevate: resume });
       } catch { /* si perde solo la sezione da riprendere */ }
       app.quit();
       return { ok: true };
@@ -179,7 +182,7 @@ function createElevator({
 
   // Dopo il riavvio come amministratore: restituisce una volta il segno lasciato da elevate() e lo cancella.
   function consumeResume() {
-    const r = store.get().resumeAfterElevate;
+    const r = sanitizeResume(store.get().resumeAfterElevate);
     if (!r) return null;
     store.set({ resumeAfterElevate: null });
     if (!Number.isFinite(r.at) || now() - r.at > RESUME_MAX_MS || now() < r.at - RESUME_MAX_MS) return null;
