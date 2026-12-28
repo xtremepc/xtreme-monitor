@@ -39,14 +39,20 @@ const MAC_SYSTEM_DIRS = ['/system/', '/usr/libexec/', '/usr/sbin/', '/sbin/', '/
 
 const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
 
+// Partito dopo l'app? Senza selfStart si accetta (comportamento di prima); ora di avvio sconosciuta: no.
+const startedAfter = (p, selfStart) => !Number.isFinite(selfStart)
+  || (Number.isFinite(p && p.startTime) && p.startTime >= selfStart);
+
 // Insieme dei pid dell'app: se stessa e tutti i discendenti (ppid) nell'elenco dato.
-function selfTree(list, selfPid) {
+// selfStart (ms): un discendente vale solo se partito dopo l'app; così un orfano il cui ppid è stato
+// riutilizzato dal nostro pid (partito prima) non diventa «nostro».
+function selfTree(list, selfPid, selfStart = null) {
   const out = new Set([selfPid]);
   let grew = true;
   while (grew) {
     grew = false;
     for (const p of list || []) {
-      if (p && !out.has(p.pid) && out.has(p.ppid)) { out.add(p.pid); grew = true; }
+      if (p && !out.has(p.pid) && out.has(p.ppid) && startedAfter(p, selfStart)) { out.add(p.pid); grew = true; }
     }
   }
   return out;
@@ -100,7 +106,7 @@ const FORCE_ONLY = /forcefully|\/F\b/i;
 const GENTLE_WAIT_MS = 1500; // dopo una chiusura gentile si ricontrolla se il processo è ancora vivo
 
 function createKiller({
-  run, platform, getProc, selfPid, env = process.env,
+  run, platform, getProc, selfPid, selfStart = null, env = process.env,
   signal = (pid, sig) => process.kill(pid, sig),
   sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }),
 }) {
@@ -117,11 +123,13 @@ function createKiller({
     return (await stillAlive(pid, startTime)) ? { ok: false, reason: 'still_running' } : { ok: true };
   }
 
-  // L'app stessa o un suo discendente? Si risale la catena dei genitori (al massimo 64 passi).
+  // L'app stessa o un suo discendente? Si risale la catena dei genitori (al massimo 64 passi);
+  // ogni anello deve essere partito dopo l'app (selfStart), altrimenti è un orfano con il ppid riutilizzato.
   async function isSelfOrChild(proc) {
     let cur = proc;
     for (let i = 0; cur && i < 64; i += 1) {
       if (cur.pid === selfPid) return true;
+      if (!startedAfter(cur, selfStart)) return false;
       if (!Number.isInteger(cur.ppid) || cur.ppid <= 0 || cur.ppid === cur.pid) return false;
       cur = await getProc(cur.ppid);
     }

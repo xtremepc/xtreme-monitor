@@ -1,6 +1,6 @@
 // Panoramica: 4 riquadri (CPU con grafico, memoria, temperatura, rete; GPU se dedicata), la mappa delle
 // connessioni nello schermo scuro e i 2 avvisi più gravi. Ogni aggiornamento tocca solo ciò che cambia.
-import { createMapView, aggregateByCountry, project } from '../map.js';
+import { createMapView, aggregateByCountry, project, destLevel } from '../map.js';
 import { createLineChart } from '../chart.js';
 import { fmtPct, fmtTemp, fmtRate, fmtBytesParts, fmtCount } from '../format.js';
 import { countryName, centroidOf, alertSummary, levelKey, tn, LEVELS } from '../texts.js';
@@ -296,7 +296,7 @@ function renderPanel(state) {
     if (!r) { r = { name, n: 0, lv: 0, pids: new Set() }; byName.set(name, r); }
     r.n++;
     r.pids.add(c.pid);
-    r.lv = Math.max(r.lv, p && p.risk ? p.risk.level : 0, c.risk ? c.risk.level : 0);
+    r.lv = Math.max(r.lv, destLevel(c, p && p.risk)); // come la mappa: i dubbi sul programma al massimo «da controllare»
   }
   const rows = [...byName.values()].sort((a, b) => b.lv - a.lv || b.n - a.n || a.name.localeCompare(b.name));
   const key = JSON.stringify([code, lang, rows.map((r) => [r.name, r.lv, r.n]),

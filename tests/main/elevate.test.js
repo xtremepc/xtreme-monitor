@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const {
-  createElevator, buildMacLoopShell, appleScriptString, macLoopAppleScript, acquireLock, PAWNIO_PAGE,
+  createElevator, buildMacLoopShell, appleScriptString, macLoopAppleScript, acquireLock, PAWNIO_PAGE, isWinAdmin,
 } = require('../../src/main/elevate.js');
 
 const TOKEN = 'a'.repeat(32);
@@ -217,5 +217,29 @@ describe('acquireLock', () => {
     const never = { requestSingleInstanceLock: () => { m += 1; return false; } };
     expect(await acquireLock({ app: never, argv: ['--xm-elevated'], sleep: async () => {} })).toBe(false);
     expect(m).toBe(81); // 1 + 20000/250
+  });
+});
+
+describe('isWinAdmin (M7)', () => {
+  const runWith = (map, calls) => async (cmd, args) => { calls.push([cmd, ...args]); return map[cmd]; };
+  it('whoami /groups con S-1-16-12288 (livello alto) -> vero, senza net session', async () => {
+    const calls = [];
+    const out = 'Etichetta obbligatoria\\Livello obbligatorio alto  Etichetta  S-1-16-12288\r\n';
+    expect(await isWinAdmin(runWith({ whoami: { ok: true, code: 0, stdout: out } }, calls))).toBe(true);
+    expect(calls).toEqual([['whoami', '/groups']]);
+  });
+  it('whoami riuscito con livello medio (S-1-16-8192) -> falso', async () => {
+    const calls = [];
+    const out = 'Mandatory Label\\Medium Mandatory Level  Label  S-1-16-8192\r\n';
+    expect(await isWinAdmin(runWith({ whoami: { ok: true, code: 0, stdout: out } }, calls))).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+  it('whoami fallito -> si ripiega su net session', async () => {
+    const calls = [];
+    const r = runWith({ whoami: { ok: false, code: null, stdout: '' }, net: { ok: true, code: 0, stdout: '' } }, calls);
+    expect(await isWinAdmin(r)).toBe(true);
+    expect(calls.map((c) => c[0])).toEqual(['whoami', 'net']);
+    const r2 = runWith({ whoami: { ok: false, code: 1, stdout: '' }, net: { ok: false, code: 2, stdout: '' } }, []);
+    expect(await isWinAdmin(r2)).toBe(false);
   });
 });

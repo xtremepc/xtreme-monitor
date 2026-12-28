@@ -3,16 +3,46 @@
 const { assess, connKey } = require('./risk');
 
 const RETRY_UNKNOWN_MS = 5 * 60 * 1000;
+const HOST_PARALLEL = 4;     // richieste DNS inverse contemporanee
+const HOST_QUEUE_MAX = 500;  // oltre, gli IP si riprendono ai giri successivi
 
 // ipinfo/lists: oggetti con lookup(ip) e match(ip). Gli oggetti della cache di ipinfo non si toccano: si copia.
-function createEnricher({ ipinfo, lists, signature, platform, env, selfPid = null, selfDir = null, now = Date.now }) {
+function createEnricher({ ipinfo, lists, signature, platform, env, selfPid = null, selfPaths = null, selfStart = null, now = Date.now }) {
   let procsRaw = [];   // processi con conns già applicate (senza sign né risk)
   let connsRaw = [];
   let last = { byPid: new Map(), byConn: new Map(), alerts: [] };
   const asked = new Map(); // percorso -> istante dell'ultima richiesta di firma
+  const hostQueue = new Set(); // IP in attesa del DNS inverso
+  let hostActive = 0;
+
+  // DNS inverso in sottofondo, mai atteso dal giro: il nome (ip.host) compare ai giri successivi.
+  // La cache e le scadenze (1 h il nome, 10 min il null) sono in ipinfo.js.
+  function pumpHosts() {
+    while (hostActive < HOST_PARALLEL && hostQueue.size) {
+      const ip = hostQueue.values().next().value;
+      hostQueue.delete(ip);
+      hostActive += 1;
+      let task;
+      try { task = Promise.resolve(ipinfo.host(ip)); } catch { task = Promise.resolve(null); }
+      task.catch(() => null).finally(() => {
+        hostActive -= 1;
+        pumpHosts();
+      });
+    }
+  }
+  function wantHost(addr) {
+    if (typeof ipinfo.host !== 'function' || typeof ipinfo.needsHost !== 'function') return;
+    if (hostQueue.has(addr) || hostQueue.size >= HOST_QUEUE_MAX) return;
+    let need = false;
+    try { need = ipinfo.needsHost(addr); } catch { need = false; }
+    if (!need) return;
+    hostQueue.add(addr);
+    pumpHosts();
+  }
 
   function lookupIp(addr) {
     const base = ipinfo.lookup(addr);
+    if (base && base.scope === 'public') wantHost(addr);
     // Solo gli indirizzi pubblici si confrontano con le liste.
     const listed = base && base.scope === 'public' ? lists.match(addr) : [];
     return { ...base, listed };
@@ -37,7 +67,7 @@ function createEnricher({ ipinfo, lists, signature, platform, env, selfPid = nul
       if (!cache.has(addr)) cache.set(addr, lookupIp(addr));
       return cache.get(addr);
     };
-    last = assess({ procs, conns: connsRaw, ipinfo: { lookup }, platform, env, selfPid, selfDir });
+    last = assess({ procs, conns: connsRaw, ipinfo: { lookup }, platform, env, selfPid, selfPaths, selfStart });
     return { procs, lookup };
   }
 

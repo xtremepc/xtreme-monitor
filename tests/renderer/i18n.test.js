@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createI18n, pickLanguage, translateDom } from '../../src/renderer/i18n.js';
-import { REASON_CODES, KILL_REASONS, SENSOR_WHY, textKeys } from '../../src/renderer/texts.js';
+import { REASON_CODES, KILL_REASONS, SENSOR_WHY, textKeys, reasonHelp } from '../../src/renderer/texts.js';
 import itDict from '../../src/renderer/locales/it.json';
 import enDict from '../../src/renderer/locales/en.json';
 
@@ -89,6 +89,35 @@ describe('dizionari', () => {
     expect(SENSOR_WHY).toEqual(['needs_admin', 'needs_pawnio', 'not_exposed', 'helper_unavailable']);
     for (const r of KILL_REASONS) expect(enDict[`kill.${r}`], r).toBeTruthy();
     for (const w of SENSOR_WHY) expect(enDict[`why.${w}`], w).toBeTruthy();
+  });
+});
+
+describe('consigli dei motivi (M4, M5)', () => {
+  for (const lang of ['it', 'en']) {
+    const { t } = createI18n(dicts, lang);
+    it(`${lang}: listed_ip con programma firmato da un editore fidato -> il problema è il sito, non il programma`, () => {
+      const r = { code: 'listed_ip', params: {} };
+      const trusted = reasonHelp(t, r, { sign: { status: 'signed', trusted: true, publisher: 'Google LLC' } });
+      expect(trusted).toBe(t('reason.listed_ip.help_trusted'));
+      expect(trusted).not.toBe(t('reason.listed_ip.help'));
+      expect(reasonHelp(t, r, { sign: { status: 'signed', trusted: false } })).toBe(t('reason.listed_ip.help'));
+      expect(reasonHelp(t, r, { sign: null })).toBe(t('reason.listed_ip.help'));
+      expect(reasonHelp(t, r)).toBe(t('reason.listed_ip.help'));
+    });
+    it(`${lang}: unsigned_temp_internet dice la cartella giusta (temporanea o Download)`, () => {
+      const temp = reasonHelp(t, { code: 'unsigned_temp_internet', params: { folder: 'temp' } });
+      const dl = reasonHelp(t, { code: 'unsigned_temp_internet', params: { folder: 'downloads' } });
+      expect(temp).toContain(t('folder.place.temp'));
+      expect(dl).toContain(t('folder.place.downloads'));
+      expect(dl).not.toContain(t('folder.place.temp'));
+      expect(temp).not.toMatch(/[{}]/);
+      expect(reasonHelp(t, { code: 'unsigned_temp_internet', params: {} })).toBe(temp);
+    });
+  }
+  it('le frasi italiane nominano «cartella temporanea» e «cartella Download»', () => {
+    const { t } = createI18n(dicts, 'it');
+    expect(reasonHelp(t, { code: 'unsigned_temp_internet', params: { folder: 'temp' } })).toContain('cartella temporanea');
+    expect(reasonHelp(t, { code: 'unsigned_temp_internet', params: { folder: 'downloads' } })).toContain('cartella Download');
   });
 });
 

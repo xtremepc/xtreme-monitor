@@ -27,7 +27,8 @@ export const SIGN_STATES = ['signed', 'signed.anon', 'unsigned', 'unknown', 'pen
 export function textKeys() {
   return [
     ...REASON_CODES.flatMap((c) => [`reason.${c}`, `reason.${c}.help`]),
-    'reason.remote_access_active.anywhere', 'reason.unknown',
+    'reason.remote_access_active.anywhere', 'reason.unknown', 'reason.listed_ip.help_trusted',
+    ...FOLDERS.map((f) => `folder.place.${f}`),
     ...KILL_REASONS.map((r) => `kill.${r}`),
     ...SENSOR_WHY.map((w) => `why.${w}`),
     ...SENSOR_WHAT.map((w) => `what.${w}`),
@@ -99,8 +100,18 @@ export function reasonText(t, reason, { lang = 'it', country = null } = {}) {
   }
 }
 
-export function reasonHelp(t, reason) {
-  return reason && REASON_CODES.includes(reason.code) ? t(`reason.${reason.code}.help`) : '';
+// Consiglio di un motivo. extra.sign: firma del programma (per listed_ip con un editore fidato,
+// per esempio un browser, il problema è il sito e non il programma).
+export function reasonHelp(t, reason, { sign = null } = {}) {
+  if (!reason || !REASON_CODES.includes(reason.code)) return '';
+  const p = reason.params || {};
+  if (reason.code === 'listed_ip' && sign && sign.status === 'signed' && sign.trusted === true) {
+    return t('reason.listed_ip.help_trusted');
+  }
+  if (reason.code === 'unsigned_temp_internet') {
+    return t('reason.unsigned_temp_internet.help', { place: t(`folder.place.${FOLDERS.includes(p.folder) ? p.folder : 'temp'}`) });
+  }
+  return t(`reason.${reason.code}.help`);
 }
 
 // Frase breve di un avviso: i primi due motivi diversi, uniti.

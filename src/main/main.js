@@ -19,6 +19,7 @@ const { createLists, REFRESH_MS } = require('./lists');
 const { createIpInfo } = require('./ipinfo');
 const { createSignature } = require('./signature');
 const { createEnricher } = require('./enrich');
+const { buildSelfPaths } = require('./risk');
 const { createStore } = require('./store');
 const { createElevator, acquireLock } = require('./elevate');
 const { createKiller, createKillHandler, isProtected, selfTree } = require('./kill');
@@ -40,6 +41,10 @@ acquireLock({ app }).then((ok) => {
   if (ok) start();
   else app.quit();
 });
+
+// Ora di avvio dell'app (ms, arrotondata al secondo come le ore di avvio dell'elenco processi): un processo
+// con il ppid uguale al nostro pid ma partito prima è un orfano con il pid riutilizzato, non un nostro figlio.
+const SELF_START = Math.floor((Date.now() - process.uptime() * 1000) / 1000) * 1000;
 
 const INDEX_HTML = path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html');
 // Dati inclusi: nel pacchetto in Resources/data (fuori da app.asar), in sviluppo in data/.
@@ -105,7 +110,7 @@ function realSources(procs, conns, enricher, sensors, hooks) {
     procs: async () => {
       const raw = await procs.list();
       // Protetti: processi vitali, l'app stessa e i suoi figli (kill.js).
-      const self = selfTree(raw, process.pid);
+      const self = selfTree(raw, process.pid, SELF_START);
       const list = raw.map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0,
         protected: isProtected(p, process.platform, { selfPids: self }) }));
       const out = enricher.onProcs(list); // firma (dalla cache) e rischio
@@ -173,8 +178,13 @@ function attachScheduler(win, src) {
   // Dati statici del sistema: una volta a pagina caricata e su richiesta.
   const sendSystem = async () => send('xm:system', await src.perf.static());
   win.webContents.on('did-finish-load', () => { sendSystem().catch(() => {}); });
-  for (const ev of ['hide', 'minimize']) win.on(ev, () => scheduler.setHidden(true));
-  for (const ev of ['show', 'restore']) win.on(ev, () => scheduler.setHidden(false));
+  // Finestra nascosta: lo scheduler rallenta i giri e le prestazioni leggono solo CPU e memoria (perf.js).
+  const setHidden = (v) => {
+    if (src.perf && typeof src.perf.setHidden === 'function') src.perf.setHidden(v);
+    scheduler.setHidden(v);
+  };
+  for (const ev of ['hide', 'minimize']) win.on(ev, () => setHidden(true));
+  for (const ev of ['show', 'restore']) win.on(ev, () => setHidden(false));
   win.on('closed', () => scheduler.stop());
   scheduler.start();
 }
@@ -232,7 +242,7 @@ function startSensors(elevator) {
       + `${s.temps.length} temperature, mancano ${s.missing.map((m) => `${m.what}:${m.why}`).join(' ')}`));
   }
   sensors.start();
-  // Privilegi (Windows: `net session`) in sottofondo, per non ritardare la finestra.
+  // Privilegi (Windows: `whoami /groups`, poi `net session`) in sottofondo, per non ritardare la finestra.
   isElevated({ elevator }).then((v) => sensors.setElevated(v)).catch(() => {});
   app.on('will-quit', () => sensors.stop());
   return sensors;
@@ -295,7 +305,7 @@ function start() {
       if (!snap || fresh) snap = new Map((await procs.snapshot()).map((p) => [p.pid, p]));
       return snap.get(pid) || null;
     };
-    const killer = createKiller({ run, platform: process.platform, getProc, selfPid: process.pid });
+    const killer = createKiller({ run, platform: process.platform, getProc, selfPid: process.pid, selfStart: SELF_START });
     // Ultimi due elenchi inviati: la pagina può avere ancora quello precedente. Un processo uscito nel frattempo
     // arriva così al controllo fresco e risponde «gone»; uno con lo stesso pid ma diverso prende l'elenco nuovo.
     let prevListed = new Map();
@@ -347,8 +357,11 @@ function start() {
     // Firme dei programmi: controllate in sottofondo (massimo 4 alla volta), in cache per percorso + data.
     const signature = createSignature({ run, platform: process.platform, stat: (p) => fs.promises.stat(p) });
     const enricher = createEnricher({ ipinfo, lists, signature, platform: process.platform, env: process.env,
-      // L'app stessa (e la sua cartella) non si accusa da sola: vedi risk.js.
-      selfPid: process.pid, selfDir: path.dirname(process.execPath) });
+      // L'app stessa (eseguibile, programmi di supporto, figli partiti dopo di lei) non si accusa da sola: vedi risk.js.
+      selfPid: process.pid,
+      selfStart: SELF_START,
+      selfPaths: buildSelfPaths({ platform: process.platform, env: process.env,
+        execPath: process.execPath, resourcesPath: process.resourcesPath }) });
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     // Sensori dal programma di supporto, avviato una volta per tutta la vita dell'app.

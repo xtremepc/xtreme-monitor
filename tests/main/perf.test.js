@@ -169,3 +169,114 @@ describe('perf.static', () => {
     }
   });
 });
+
+// Conta le chiamate a ogni funzione di si.
+function countingSi(over = {}) {
+  const base = fakeSi(over);
+  const calls = {};
+  const out = { calls };
+  for (const [k, fn] of Object.entries(base)) {
+    out[k] = (...a) => { calls[k] = (calls[k] || 0) + 1; return fn(...a); };
+  }
+  return out;
+}
+
+describe('perf.sample cadenze (meno processi sul Mac)', () => {
+  it('visibile: CPU, disco e rete ogni 1 s; memoria ogni 2 s; spazio e batteria ogni 60 s', async () => {
+    const si = countingSi();
+    let t = 0;
+    const perf = createPerf({ si, now: () => t });
+    for (let i = 0; i < 120; i++) { await perf.sample(); t += 1000; }
+    expect(si.calls.currentLoad).toBe(120);
+    expect(si.calls.disksIO).toBe(120);
+    expect(si.calls.networkStats).toBe(120);
+    expect(si.calls.mem).toBe(60);
+    expect(si.calls.fsSize).toBe(2);
+    expect(si.calls.battery).toBe(2);
+  });
+
+  it('tra un aggiornamento e l altro si riusano gli ultimi valori letti', async () => {
+    let used = 600;
+    let pct = 80;
+    const si = countingSi({
+      mem: async () => ({ total: 1000, used, available: 1000 - used, swaptotal: 0, swapused: 0 }),
+      battery: async () => ({ hasBattery: true, percent: pct, isCharging: false }),
+    });
+    let t = 0;
+    const perf = createPerf({ si, now: () => t });
+    await perf.sample();
+    used = 700; pct = 70;
+    t += 1000;
+    const s = await perf.sample();
+    expect(s.mem.used).toBe(600); // non ancora 2 s
+    expect(s.battery.percent).toBe(80);
+    expect(s.disks[0].size).toBe(500);
+    t += 1000;
+    expect((await perf.sample()).mem.used).toBe(700);
+  });
+
+  it('batteria assente: mai più richiesta', async () => {
+    const si = countingSi({ battery: async () => ({ hasBattery: false }) });
+    let t = 0;
+    const perf = createPerf({ si, now: () => t });
+    for (let i = 0; i < 200; i++) { await perf.sample(); t += 1000; }
+    expect(si.calls.battery).toBe(1);
+  });
+
+  it('batteria che rifiuta: si riprova dopo 60 s, valore null', async () => {
+    const si = countingSi({ battery: async () => { throw new Error('x'); } });
+    let t = 0;
+    const perf = createPerf({ si, now: () => t });
+    for (let i = 0; i < 61; i++) { expect((await perf.sample()).battery).toBeNull(); t += 1000; }
+    expect(si.calls.battery).toBe(2);
+  });
+
+  it('valore mai letto resta null (memoria che rifiuta sempre)', async () => {
+    const si = countingSi({ mem: async () => { throw new Error('x'); } });
+    let t = 0;
+    const perf = createPerf({ si, now: () => t });
+    for (let i = 0; i < 5; i++) { expect((await perf.sample()).mem).toBeNull(); t += 1000; }
+  });
+
+  it('nascosta: solo CPU da os.cpus (nessuna chiamata a si) e memoria ogni 5 s', async () => {
+    const si = countingSi();
+    let t = 0;
+    let busy = 0;
+    // Due core: a ogni lettura +100 di tempo totale, di cui `busy` occupato.
+    const cpusFn = () => [0, 1].map(() => ({ times: { user: busy, nice: 0, sys: 0, irq: 0, idle: t / 10 - busy } }));
+    const perf = createPerf({ si, now: () => t, cpusFn });
+    await perf.sample(); // visibile: tutto
+    const before = { ...si.calls };
+    perf.setHidden(true);
+    for (let i = 0; i < 12; i++) {
+      t += 1000;
+      busy += 25; // 25 su 100 → 25 %
+      const s = await perf.sample();
+      expect(s.cpu.load).toBeCloseTo(25);
+      expect(s.cpu.perCore).toEqual([25, 25]);
+      expect(s.disks[0].size).toBe(500); // ultimo valore noto
+    }
+    expect(si.calls.currentLoad).toBe(before.currentLoad);
+    expect(si.calls.cpuCurrentSpeed).toBe(before.cpuCurrentSpeed);
+    expect(si.calls.disksIO).toBe(before.disksIO);
+    expect(si.calls.networkStats).toBe(before.networkStats);
+    expect(si.calls.fsSize).toBe(before.fsSize);
+    expect(si.calls.battery).toBe(before.battery);
+    expect(si.calls.mem - before.mem).toBe(2); // a 5 s e 10 s
+    perf.setHidden(false);
+    t += 1000;
+    await perf.sample();
+    expect(si.calls.currentLoad).toBe(before.currentLoad + 1);
+  });
+});
+
+describe('perf.sample totali di rete (M6)', () => {
+  it('esclude loopback e tunnel virtuali dai totali, ma li elenca', async () => {
+    const names = ['en0', 'lo0', 'lo', 'Loopback Pseudo-Interface 1', 'utun3', 'tun0', 'tap1', 'ipsec0', 'ppp0', 'bridge100', 'awdl0', 'llw0'];
+    const perf = createPerf({ si: fakeSi({ networkStats: async () => names.map((iface) => ({ iface, rx_sec: 10, tx_sec: 1 })) }) });
+    const s = await perf.sample();
+    expect(s.net.rxSec).toBe(10);
+    expect(s.net.txSec).toBe(1);
+    expect(s.net.ifaces.map((i) => i.name)).toEqual(names);
+  });
+});

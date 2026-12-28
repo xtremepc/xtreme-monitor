@@ -97,7 +97,7 @@ describe('vista Processi', () => {
   });
 
   it('dalla navigazione: processo selezionato e dettaglio aperto, con motivi e connessioni', () => {
-    const bad = proc(30, { displayName: 'updater.exe', risk: { level: 2, reasons: [{ code: 'listed_ip', params: {} }] }, conns: 1 });
+    const bad = proc(30, { displayName: 'updater.exe', sign: { status: 'unsigned', publisher: null, trusted: false }, risk: { level: 2, reasons: [{ code: 'listed_ip', params: {} }] }, conns: 1 });
     const state = { procs: [proc(29), bad], conns: [conn(1, 30, { ip: ipPub('RU', { org: 'Example Hosting' }), risk: { level: 2, reasons: [{ code: 'listed_ip', params: {} }] } })], alerts: [] };
     const { el } = mount(processes, state, { params: { pid: 30, startTime: bad.startTime } });
     expect(el.querySelector('.vt-row[aria-selected="true"] .pc-name').textContent).toBe('updater.exe');

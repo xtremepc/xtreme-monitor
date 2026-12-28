@@ -18,6 +18,12 @@ describe('link esterni ammessi', () => {
       expect(isAllowedExternal(u), String(u)).toBe(false);
     }
   });
+  it('rifiuta credenziali verso altri siti, sosia IDN e porte esplicite (M10)', () => {
+    for (const u of ['https://xtremepc.it@evil.com', 'https://xtremepc.it@evil.com/', 'https://xtrem\u0435pc.it/',
+      'https://xtrem\u0440c.it/', 'https://xtremepc.it:8443/', 'https://xtremepc.it:443x/']) {
+      expect(isAllowedExternal(u), u).toBe(false);
+    }
+  });
   it('l\'elenco contiene gli host dei link della finestra Informazioni e di PawnIO', async () => {
     const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('../../src/renderer/views/dialogs.js', import.meta.url), 'utf8')

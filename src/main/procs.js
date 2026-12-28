@@ -68,6 +68,28 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
   let disk = new Map();          // pid -> byte/s
   let diskAt = null;
 
+  // Descrizioni (Windows) in sottofondo: l'elenco non le aspetta mai. Finché mancano si mostra il nome
+  // del file; arrivano ai giri successivi. Un lotto di PowerShell alla volta.
+  let describing = Promise.resolve();
+  let describingNow = false;
+  const toDescribe = new Set();
+  function describeLater(paths) {
+    for (const p of paths) if (!(p in descriptions)) toDescribe.add(p);
+    if (describingNow || !toDescribe.size) return;
+    describingNow = true;
+    describing = (async () => {
+      try {
+        while (toDescribe.size) {
+          const batch = [...toDescribe];
+          toDescribe.clear();
+          await loadDescriptions(batch);
+        }
+      } catch { /* si riprova solo per i percorsi nuovi */ } finally {
+        describingNow = false;
+      }
+    })();
+  }
+
   async function loadDescriptions(paths) {
     const fresh = [...new Set(paths)].filter((p) => !(p in descriptions));
     for (let i = 0; i < fresh.length; i += BATCH) {
@@ -161,7 +183,7 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
   async function list() {
     const base = await rawRows();
     if (platform === 'win32') {
-      await loadDescriptions(base.map((b) => b.path).filter(Boolean));
+      describeLater(base.map((b) => b.path).filter(Boolean));
       await loadDisk();
     }
     prevPaths = knownPaths;
@@ -228,7 +250,7 @@ function createProcs({ si, run, platform, getFileIcon, getThumbnail = null, now 
     return url;
   }
 
-  return { list, snapshot, icon, iconCacheSize: () => icons.size, ICON_CACHE_MAX };
+  return { list, snapshot, icon, iconCacheSize: () => icons.size, ICON_CACHE_MAX, descriptionsReady: () => describing };
 }
 
 module.exports = { createProcs, displayName };

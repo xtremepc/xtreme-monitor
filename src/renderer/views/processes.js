@@ -181,7 +181,7 @@ function renderPanel(state) {
   for (const r of (p.risk && p.risk.reasons) || []) {
     if (!r || seen.has(r.code)) continue;
     seen.add(r.code);
-    reasons.push([reasonText(t, r, { lang, country }), reasonHelp(t, r)]);
+    reasons.push([reasonText(t, r, { lang, country }), reasonHelp(t, r, { sign: p.sign })]);
   }
   const rKey = JSON.stringify([lang, reasons]);
   if (P.reasonsKey !== rKey) {

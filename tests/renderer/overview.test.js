@@ -51,6 +51,22 @@ describe('Panoramica', () => {
     overview.unmount();
   });
 
+  it('pannello del paese: il livello del programma è quello della destinazione (destLevel), come sulla mappa (M2)', () => {
+    // Programma «sospetto» per un IP in lista verso un altro paese: verso RU la sua riga resta normale.
+    const procs = [
+      { pid: 7, name: 'a', displayName: 'A', risk: { level: 2, reasons: [{ code: 'listed_ip', params: {} }] } },
+      { pid: 8, name: 'b', displayName: 'B', risk: { level: 1, reasons: [{ code: 'unsigned_internet', params: {} }] } },
+    ];
+    const state = { conns: [conn(1, 'RU', 7), conn(2, 'RU', 8)], procs, alerts: [], cpuHistory: [] };
+    const { el } = mountWith(state);
+    el.querySelector('.m-pt[data-code="RU"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    const rows = [...el.querySelectorAll('.panel-proc')];
+    const byName = Object.fromEntries(rows.map((r) => [r.querySelector('.pp-name').textContent, r]));
+    expect(byName.A.querySelector('.tag')).toBeNull();
+    expect(byName.B.querySelector('.tag')).not.toBeNull();
+    overview.unmount();
+  });
+
   it('più di 2 avvisi → collegamento «Altri avvisi» alla vista Processi', () => {
     const procs = [1, 2, 3].map((pid) => ({ pid, name: `p${pid}`, displayName: `P${pid}`, risk: { level: 1, reasons: [] } }));
     const alerts = [1, 2, 3].map((pid) => ({ pid, level: 1, reasons: [{ code: 'unsigned_internet', params: {} }] }));

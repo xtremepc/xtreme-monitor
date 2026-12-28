@@ -2,7 +2,7 @@ const path = require('node:path');
 const { app, ipcMain, shell } = require('electron');
 const { createStore, VIEWS } = require('./store');
 const { sanitizeFilters } = require('./resume');
-const { PAWNIO_PAGE } = require('./elevate');
+const { PAWNIO_PAGE, isWinAdmin } = require('./elevate');
 const { run } = require('./run');
 const { isAllowedExternal } = require('./links');
 
@@ -13,21 +13,12 @@ function registerIpc(handlers) {
   }
 }
 
-function isHttps(url) {
-  try {
-    return new URL(url).protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-// Windows: `net session` riesce (codice 0) solo con i privilegi di amministratore.
+// Windows: livello di integrità da `whoami /groups`, con `net session` di riserva (elevate.js, isWinAdmin).
 // Mac: vero solo mentre il ciclo lsof di root (elevate.js) fornisce dati freschi.
 async function isElevated({ elevator = null } = {}) {
   if (process.platform === 'darwin') return Boolean(elevator && elevator.status().elevated);
   if (process.platform !== 'win32') return false;
-  const r = await run('net', ['session']);
-  return r.ok && r.code === 0;
+  return isWinAdmin(run);
 }
 
 // procs: elenco processi; elevator: «Sblocca tutto» (elevate.js); killHandler: chiusura già validata
@@ -85,4 +76,4 @@ function registerAppIpc({ procs, elevator = null, killHandler = null, store = nu
   });
 }
 
-module.exports = { registerIpc, registerAppIpc, isHttps, isElevated };
+module.exports = { registerIpc, registerAppIpc, isElevated };

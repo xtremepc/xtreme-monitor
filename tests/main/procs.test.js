@@ -41,8 +41,9 @@ describe('procs.list', () => {
   it('le descrizioni sono chieste una volta per percorso (cache)', async () => {
     const calls = [];
     const procs = createProcs({ si: fakeSi([proc(), proc({ pid: 11 })]), run: fakeRun(calls), platform: 'win32', getFileIcon: async () => null, now: () => 0 });
-    const a = await procs.list();
     await procs.list();
+    await procs.descriptionsReady();
+    const a = await procs.list();
     const descCalls = calls.filter((c) => !Buffer.from(c.args[c.args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le').includes('Win32_Perf'));
     expect(descCalls.length).toBe(1);
     expect(a[0].displayName).toBe('Google Chrome');
@@ -112,6 +113,28 @@ describe('procs.list: Mac, percorso del file reale', () => {
   });
 });
 
+describe('procs.list: Windows, descrizioni in sottofondo (M3)', () => {
+  it('il primo elenco non aspetta le descrizioni: nome del file, poi la descrizione ai giri successivi', async () => {
+    const pending = [];
+    const run = (cmd, args) => {
+      const text = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+      if (/Win32_Perf/.test(text)) return Promise.resolve({ ok: true, stdout: '[]', stderr: '', code: 0, timedOut: false });
+      return new Promise((res) => pending.push(() => res({ ok: true, stdout: JSON.stringify([{ Path: CHROME, Description: 'Google Chrome', Company: 'Google LLC' }]), stderr: '', code: 0, timedOut: false })));
+    };
+    const many = Array.from({ length: 60 }, (_, i) => proc({ pid: 100 + i, path: i === 0 ? CHROME : `C:\\T\\p${i}.exe`, name: i === 0 ? 'chrome.exe' : `p${i}.exe` }));
+    const procs = createProcs({ si: fakeSi(many), run, platform: 'win32', getFileIcon: async () => null, now: () => 0 });
+    const first = await procs.list(); // le descrizioni (3 lotti) sono ancora in attesa
+    expect(first[0]).toMatchObject({ displayName: 'chrome', company: null });
+    expect(pending.length).toBe(1); // un lotto alla volta, in sottofondo
+    const again = await procs.list(); // un secondo giro non rilancia le stesse richieste
+    expect(again[0].displayName).toBe('chrome');
+    while (pending.length) { pending.shift()(); await new Promise((r) => setTimeout(r, 0)); }
+    await procs.descriptionsReady();
+    const later = await procs.list();
+    expect(later[0]).toMatchObject({ displayName: 'Google Chrome', company: 'Google LLC' });
+  });
+});
+
 describe('procs.list: Windows, CompanyName e UTF-8', () => {
   it('company dal batch delle descrizioni; script con UTF-8', async () => {
     const calls = [];
@@ -122,6 +145,8 @@ describe('procs.list: Windows, CompanyName e UTF-8', () => {
       return { ok: true, stdout: JSON.stringify([{ Path: CHROME, Description: 'Google Chrome', Company: 'Google LLC' }]), stderr: '', code: 0, timedOut: false };
     };
     const procs = createProcs({ si: fakeSi([proc()]), run, platform: 'win32', getFileIcon: async () => null, now: () => 0 });
+    await procs.list();
+    await procs.descriptionsReady();
     const [p] = await procs.list();
     expect(p.company).toBe('Google LLC');
     for (const a of calls) expect(Buffer.from(a[a.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le').startsWith('[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;')).toBe(true);

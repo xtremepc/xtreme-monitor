@@ -10,8 +10,9 @@ a colpo d'occhio cosa fa il computer e con chi si collega.
 - **Connessioni:** indirizzo, paese e proprietario di ogni IP (archivi DB-IP inclusi, nessuna richiesta esterna),
   confronto con liste pubbliche di IP malevoli fatto solo sul computer.
 - **Prestazioni:** grafici di CPU per core, memoria, dischi, rete, GPU e sensori (temperature e ventole).
-- **Sblocca tutto:** su Windows riavvia l'app come amministratore, sul Mac chiede la password una volta per
-  vedere anche i processi e le connessioni di sistema.
+- **Sblocca tutto:** su Windows riavvia l'app come amministratore; sul Mac chiede la password una volta per
+  vedere le connessioni di tutti i processi, anche quelli di sistema e degli altri utenti (l'elenco dei
+  processi è già completo senza password).
 
 Nessuna telemetria. L'app si collega solo alle fonti delle liste di IP, a `https://xtremepc.it/monitor/version.json`
 per l'avviso di nuova versione e alla risoluzione DNS inversa del sistema. Italiano e inglese.

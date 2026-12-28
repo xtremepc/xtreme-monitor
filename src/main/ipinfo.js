@@ -4,6 +4,9 @@ const net = require('node:net');
 
 const CACHE_SIZE = 5000;
 const REVERSE_TIMEOUT_MS = 1500;
+// DNS inverso: un nome trovato vale 1 ora, un null (nessun nome, errore o timeout) 10 minuti.
+const HOST_TTL_MS = 60 * 60 * 1000;
+const HOST_NULL_TTL_MS = 10 * 60 * 1000;
 
 // Cache LRU minima su Map (l'ordine di inserimento è l'ordine d'uso).
 function createLru(max) {
@@ -91,17 +94,20 @@ function withTimeout(promise, ms) {
 }
 
 // countryDb/asnDb: oggetti con get(ip) (Reader di mmdb-lib); centroids: ISO2 -> [lat, lon, nome-it, nome-en];
-// reverse: dns.promises.reverse (o equivalente).
-function createIpInfo({ countryDb, asnDb, centroids, reverse }) {
+// reverse: dns.promises.reverse (o equivalente); now: orologio (solo per le prove).
+function createIpInfo({ countryDb, asnDb, centroids, reverse, now = Date.now }) {
   const cache = createLru(CACHE_SIZE);
-  const hosts = createLru(CACHE_SIZE); // anche i risultati null: niente richieste ripetute
+  // ip -> { name, exp }: anche i null, per non ripetere la richiesta prima della scadenza.
+  const hosts = createLru(CACHE_SIZE);
   const pending = new Map();
+  const fresh = (e) => Boolean(e) && now() < e.exp;
 
   function lookup(ip) {
     const hit = cache.get(ip);
     if (hit) {
+      // Anche un nome scaduto resta visibile finché la nuova richiesta non risponde.
       const h = hosts.get(ip);
-      if (h !== undefined && hit.host !== h) hit.host = h;
+      if (h !== undefined && h.name !== null && hit.host !== h.name) hit.host = h.name;
       return hit;
     }
     const info = {
@@ -124,32 +130,37 @@ function createIpInfo({ countryDb, asnDb, centroids, reverse }) {
       info.asn = int(a && a.autonomous_system_number);
       info.org = str(a && a.autonomous_system_organization);
       const h = hosts.get(ip);
-      if (typeof h === 'string') info.host = h;
+      if (h && typeof h.name === 'string') info.host = h.name;
     }
     cache.set(ip, info);
     return info;
   }
 
-  // DNS inverso: mai bloccante (timeout 1500 ms -> null), con cache e una sola richiesta per IP.
+  // Serve chiedere il nome? Solo per gli IP pubblici senza risposta valida in cache e senza richiesta in corso.
+  function needsHost(ip) {
+    return classifyScope(ip) === 'public' && !pending.has(ip) && !fresh(hosts.get(ip));
+  }
+
+  // DNS inverso: mai bloccante (timeout 1500 ms -> null), con cache a scadenza e una sola richiesta per IP.
   function host(ip) {
     if (classifyScope(ip) !== 'public') return Promise.resolve(null);
     const known = hosts.get(ip);
-    if (known !== undefined) return Promise.resolve(known);
+    if (fresh(known)) return Promise.resolve(known.name);
     if (pending.has(ip)) return pending.get(ip);
     const task = withTimeout(
       Promise.resolve().then(() => reverse(ip)).then((names) => str(Array.isArray(names) ? names[0] : names), () => null),
       REVERSE_TIMEOUT_MS,
     ).then((name) => {
-      hosts.set(ip, name);
+      hosts.set(ip, { name, exp: now() + (name ? HOST_TTL_MS : HOST_NULL_TTL_MS) });
       const cached = cache.get(ip);
-      if (cached) cached.host = name;
+      if (cached && name) cached.host = name;
       return name;
     }).finally(() => pending.delete(ip));
     pending.set(ip, task);
     return task;
   }
 
-  return { lookup, host };
+  return { lookup, host, needsHost };
 }
 
 module.exports = { classifyScope, createIpInfo, parseV6 };

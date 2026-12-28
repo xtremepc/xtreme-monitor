@@ -96,4 +96,36 @@ describe('createIpInfo', () => {
       expect(await p).toBeNull();
     } finally { vi.useRealTimers(); }
   });
+  it('host(): risultato valido in cache 1 ora, null o timeout 10 minuti (poi si richiede)', async () => {
+    let t = 0;
+    let answer = null;
+    const reverse = vi.fn(async () => (answer ? [answer] : []));
+    const info = createIpInfo({ countryDb: { get: () => null }, asnDb: { get: () => null }, centroids, reverse, now: () => t });
+    expect(info.needsHost('8.8.8.8')).toBe(true);
+    expect(info.needsHost('10.0.0.1')).toBe(false);
+    expect(await info.host('8.8.8.8')).toBeNull();
+    expect(info.needsHost('8.8.8.8')).toBe(false);
+    t = 9 * 60_000;
+    await info.host('8.8.8.8');
+    expect(reverse).toHaveBeenCalledTimes(1);
+    t = 10 * 60_000 + 1;
+    answer = 'dns.google';
+    expect(info.needsHost('8.8.8.8')).toBe(true);
+    expect(await info.host('8.8.8.8')).toBe('dns.google');
+    expect(reverse).toHaveBeenCalledTimes(2);
+    t += 59 * 60_000;
+    expect(info.needsHost('8.8.8.8')).toBe(false);
+    t += 2 * 60_000;
+    expect(info.needsHost('8.8.8.8')).toBe(true);
+    expect(info.lookup('8.8.8.8').host).toBe('dns.google'); // scaduto ma ancora mostrato finché non si rinnova
+  });
+  it('needsHost falso mentre la richiesta è in corso', async () => {
+    let done;
+    const info = mk({ reverse: () => new Promise((r) => { done = r; }) });
+    const p = info.host('8.8.8.8');
+    expect(info.needsHost('8.8.8.8')).toBe(false);
+    await new Promise((r) => setTimeout(r, 0));
+    done(['x.example']);
+    expect(await p).toBe('x.example');
+  });
 });

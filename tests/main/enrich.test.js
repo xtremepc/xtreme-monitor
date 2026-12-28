@@ -43,12 +43,47 @@ describe('createEnricher', () => {
     expect(n).toBe(1);
   });
 
-  it('selfPid e selfDir arrivano ad assess: il processo dell app non e segnalato', () => {
+  it('selfPid e selfPaths arrivano ad assess: il processo dell app non e segnalato', () => {
     const me = { pid: 77, ppid: 1, name: 'Xtreme Monitor.exe', path: 'C:\\Users\\x\\AppData\\Local\\Temp\\xm\\Xtreme Monitor.exe', conns: 1, sign: null };
     const signature = { peek: () => ({ status: 'unsigned', publisher: null, trusted: false }), check: async () => {} };
-    const e = createEnricher({ ipinfo, lists: { match: () => [] }, signature, platform: 'win32', env: { SystemRoot: 'C:\\Windows', TEMP: 'C:\\Users\\x\\AppData\\Local\\Temp', USERPROFILE: 'C:\\Users\\x' }, selfPid: 77, selfDir: 'C:\\Users\\x\\AppData\\Local\\Temp\\xm' });
+    const e = createEnricher({ ipinfo, lists: { match: () => [] }, signature, platform: 'win32', env: { SystemRoot: 'C:\\Windows', TEMP: 'C:\\Users\\x\\AppData\\Local\\Temp', USERPROFILE: 'C:\\Users\\x' }, selfPid: 77, selfPaths: { files: [], dirs: ['C:\\Users\\x\\AppData\\Local\\Temp\\xm'] } });
     e.onProcs([me]);
     e.onConns([{ ...conns[0], pid: 77 }]);
     expect(e.alerts()).toEqual([]);
+  });
+
+  it('host: DNS inverso in sottofondo per gli IP pubblici, al massimo 4 alla volta, mostrato nei giri successivi', async () => {
+    const hosts = new Map();
+    const waiting = [];
+    let active = 0;
+    let peak = 0;
+    const base = (ip) => ({ ...frozenInfo, scope: ip.startsWith('192.168.') ? 'local' : 'public', host: hosts.get(ip) ?? null });
+    const ip2 = {
+      lookup: base,
+      needsHost: (ip) => !ip.startsWith('192.168.') && !hosts.has(ip) && !waiting.some((w) => w.ip === ip),
+      host: (ip) => new Promise((res) => {
+        active++; peak = Math.max(peak, active);
+        waiting.push({ ip, done: (name) => { hosts.set(ip, name); active--; res(name); } });
+      }),
+    };
+    const signature = { peek: () => null, check: async () => {} };
+    const e = createEnricher({ ipinfo: ip2, lists: { match: () => [] }, signature, platform: 'darwin', env: { HOME: '/Users/x' } });
+    const many = Array.from({ length: 10 }, (_, i) => ({ ...conns[0], localPort: 6000 + i, remoteAddr: `203.0.113.${i + 1}` }));
+    const out = e.onConns([...many, conns[1]]); // non aspetta il DNS
+    expect(out[0].ip.host).toBeNull();
+    expect(waiting.length).toBe(4);
+    e.onConns([...many, conns[1]]); // un secondo giro non duplica le richieste
+    expect(waiting.length).toBe(4);
+    while (waiting.length) {
+      const w = waiting.shift();
+      w.done(`h${w.ip.split('.').pop()}.example`);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(peak).toBe(4);
+    expect(hosts.size).toBe(10);
+    const again = e.onConns([...many, conns[1]]);
+    expect(again[0].ip.host).toBe('h1.example');
+    expect(again[10].ip.host).toBeNull(); // locale: mai chiesto
+    expect(hosts.has('192.168.1.9')).toBe(false);
   });
 });

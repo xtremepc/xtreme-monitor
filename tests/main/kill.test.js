@@ -59,6 +59,15 @@ describe('isProtected', () => {
     expect(isProtected({ pid: 600, name: 'Safari', path: '/Applications/Safari.app/Contents/MacOS/Safari' }, 'darwin', { selfPids: self })).toBe(false);
   });
 
+  it('selfTree con selfStart: un orfano con il ppid riutilizzato (partito prima dell app) non è dell app (M1)', () => {
+    const list = [
+      { pid: 500, ppid: 1, startTime: 1000 }, { pid: 501, ppid: 500, startTime: 2000 },
+      { pid: 700, ppid: 500, startTime: 10 }, { pid: 701, ppid: 700, startTime: 3000 }, { pid: 502, ppid: 501, startTime: null },
+    ];
+    expect([...selfTree(list, 500, 1000)].sort()).toEqual([500, 501]);
+    expect([...selfTree(list, 500)].sort()).toEqual([500, 501, 502, 700, 701]); // senza selfStart: come prima
+  });
+
   it('pid 0, 1 e 4 sempre protetti', () => {
     for (const pid of [0, 1, 4]) expect(isProtected({ pid, name: 'x', path: '/x' }, 'darwin')).toBe(true);
   });
@@ -171,6 +180,18 @@ describe('createKiller', () => {
     }
     expect(sigs).toHaveLength(0);
     expect(calls).toHaveLength(0);
+  });
+
+  it('orfano con ppid uguale al pid dell app ma partito prima → chiudibile (M1)', async () => {
+    const sigs = [];
+    const self = { pid: 99, ppid: 1, name: 'Xtreme Monitor', path: '/A/XM', startTime: 5000 };
+    const orphan = { pid: 160, ppid: 99, name: 'old', path: '/B/old', startTime: 100 };
+    const child = { pid: 150, ppid: 99, name: 'helper', path: '/A/helper', startTime: 6000 };
+    const k = createKiller({ run: okRun([]), platform: 'darwin', getProc: getter(self, orphan, child), selfPid: 99, selfStart: 5000,
+      sleep: noWait, signal: (p, s) => sigs.push([p, s]) });
+    expect(await k.kill({ pid: 150, path: child.path, startTime: 6000 }, { force: true })).toEqual({ ok: false, reason: 'protected' });
+    expect(await k.kill({ pid: 160, path: orphan.path, startTime: 100 }, { force: true })).toEqual({ ok: true });
+    expect(sigs).toEqual([[160, 'SIGKILL']]);
   });
 
   it('Mac con admin: una richiesta osascript per chiusura, root ricontrolla lstart; annullata → cancelled', async () => {

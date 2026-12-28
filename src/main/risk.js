@@ -73,6 +73,19 @@ function isRemoteAccessTool(name) {
   return REMOTE_ACCESS_PREFIXES.some((p) => n.startsWith(p));
 }
 
+// Discendente del pid dato? Con selfStart, ogni anello della catena deve essere partito dopo l'app:
+// un orfano con il ppid riutilizzato (partito prima) non è nostro. Ora di avvio sconosciuta: non nostro.
+function isDescendant(pr, selfPid, selfStart, getProc) {
+  if (selfPid === null || selfPid === undefined) return false;
+  let cur = pr;
+  for (let i = 0; cur && i < 50; i++) { // 50: protegge da cicli nei ppid
+    if (cur.pid === selfPid) return true;
+    if (Number.isFinite(selfStart) && !(Number.isFinite(cur.startTime) && cur.startTime >= selfStart)) return false;
+    cur = getProc(cur.ppid);
+  }
+  return false;
+}
+
 const connKey = (c) => `${c.pid ?? ''}|${c.proto}|${c.localAddr}:${c.localPort}|${c.remoteAddr ?? ''}:${c.remotePort ?? ''}`;
 
 const NONE = () => ({ level: 0, reasons: [] });
@@ -92,9 +105,56 @@ function makePathTools(platform, env) {
   return { win, p, norm, under };
 }
 
-// selfPid/selfDir: processo e cartella dell'app stessa (process.pid, dirname(process.execPath)).
-function assess({ procs = [], conns = [], ipinfo, platform, env = {}, selfPid = null, selfDir = null } = {}) {
+// Cartelle che non diventano mai «dell'app» (né i loro antenati): con lo zip estratto in Downloads, in C:\
+// o in E:\ ogni programma lì accanto sarebbe esente.
+function userDirs(platform, env) {
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path.posix;
+  const out = [];
+  const profile = win ? env.USERPROFILE : env.HOME;
+  if (profile) out.push(profile, p.join(profile, 'Downloads'));
+  if (win) {
+    for (const d of [env.TEMP, env.TMP]) if (d) out.push(d);
+    if (env.LOCALAPPDATA) out.push(p.join(env.LOCALAPPDATA, 'Temp'));
+    out.push(p.join(env.SystemRoot || env.windir || 'C:\\Windows', 'Temp'));
+  } else {
+    out.push(...MAC_TEMP_DIRS, '/Applications', '/Users');
+    if (env.TMPDIR) out.push(env.TMPDIR);
+  }
+  return out;
+}
+
+// Percorsi dell'app stessa: { files: confronti esatti, dirs: cartelle esenti }.
+// files: process.execPath e (Windows, exe portatile) PORTABLE_EXECUTABLE_FILE.
+// dirs: Windows process.resourcesPath (lì vivono i programmi di supporto); Mac il pacchetto .app intero,
+// ricavato da execPath (…/X.app/Contents/MacOS/X). Mai una radice di disco, Downloads, il profilo o Temp.
+function buildSelfPaths({ platform, env = {}, execPath = null, resourcesPath = null } = {}) {
   const { win, p, norm, under } = makePathTools(platform, env);
+  const abs = (x) => typeof x === 'string' && x !== '' && p.isAbsolute(x);
+  const files = [execPath, win ? env.PORTABLE_EXECUTABLE_FILE : null].filter(abs);
+  const cand = [];
+  const bundle = !win && abs(execPath) ? /^(.*?\.app)\/Contents\/MacOS\/[^/]+$/.exec(execPath) : null;
+  if (bundle) cand.push(bundle[1]);
+  else if (abs(resourcesPath)) cand.push(resourcesPath);
+  const forbidden = userDirs(platform, env).filter(abs);
+  const dirs = [];
+  for (const d of cand) {
+    const clean = d.length > 1 ? d.replace(/[\\/]+$/, '') : d;
+    const n = norm(clean.endsWith(':') ? clean + p.sep : clean);
+    const root = p.parse(n).root;
+    if (!clean || n === root || n.replace(/[\\/]+$/, '') === root.replace(/[\\/]+$/, '')) continue; // radice
+    if (forbidden.some((f) => under(f, clean))) continue; // Downloads, profilo, Temp o un loro antenato
+    dirs.push(clean);
+  }
+  return { files, dirs };
+}
+
+// selfPid: process.pid; selfPaths: buildSelfPaths(...); selfStart: ora di avvio dell'app (ms), per scartare
+// gli orfani il cui ppid è stato riutilizzato dal nostro pid.
+function assess({ procs = [], conns = [], ipinfo, platform, env = {}, selfPid = null, selfPaths = null, selfStart = null } = {}) {
+  const { win, p, norm, under } = makePathTools(platform, env);
+  const selfFiles = (selfPaths && Array.isArray(selfPaths.files) ? selfPaths.files : []).map(norm);
+  const selfDirs = selfPaths && Array.isArray(selfPaths.dirs) ? selfPaths.dirs : [];
   const sysRoot = env.SystemRoot || env.windir || 'C:\\Windows';
   const profile = win ? env.USERPROFILE : env.HOME;
 
@@ -123,19 +183,15 @@ function assess({ procs = [], conns = [], ipinfo, platform, env = {}, selfPid = 
   const procByPid = new Map();
   for (const pr of procs) procByPid.set(pr.pid, pr);
 
-  // L'app stessa: il suo processo, i suoi discendenti, ciò che sta nella sua cartella e (Windows)
-  // i programmi con il nostro CompanyName. Esenti da ogni motivo tranne listed_ip (prova esterna).
+  // L'app stessa: il suo processo, i suoi discendenti (avviati dopo di lei), il suo eseguibile, i suoi
+  // programmi di supporto (selfPaths) e (Windows) i programmi con il nostro CompanyName.
+  // Esenti da ogni motivo tranne listed_ip (prova esterna).
   const isSelf = (pr) => {
     if (!pr) return false;
     if (win && typeof pr.company === 'string' && pr.company.trim().toLowerCase() === SELF_COMPANY) return true;
-    if (selfDir && pr.path && under(pr.path, selfDir)) return true;
-    if (selfPid === null || selfPid === undefined) return false;
-    let cur = pr;
-    for (let i = 0; cur && i < 50; i++) { // 50: protegge da cicli nei ppid
-      if (cur.pid === selfPid) return true;
-      cur = procByPid.get(cur.ppid);
-    }
-    return false;
+    if (pr.path && selfFiles.includes(norm(pr.path))) return true;
+    if (pr.path && selfDirs.some((d) => under(pr.path, d))) return true;
+    return isDescendant(pr, selfPid, selfStart, (pid) => procByPid.get(pid));
   };
 
   // Connessioni per pid, con il loro ip e i motivi propri.
@@ -248,6 +304,6 @@ function assess({ procs = [], conns = [], ipinfo, platform, env = {}, selfPid = 
 }
 
 module.exports = {
-  assess, connKey, isTrustedPublisher, isRemoteAccessTool,
+  assess, connKey, buildSelfPaths, isDescendant, isTrustedPublisher, isRemoteAccessTool,
   TRUSTED_PUBLISHERS, REMOTE_ACCESS_PREFIXES, SUSPICIOUS_PORTS, SYSTEM_NAMES,
 };

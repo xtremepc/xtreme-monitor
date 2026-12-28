@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { assess, connKey, isTrustedPublisher, isRemoteAccessTool } = require('../../src/main/risk.js');
+const { assess, connKey, isTrustedPublisher, isRemoteAccessTool, buildSelfPaths } = require('../../src/main/risk.js');
 
 const WENV = {
   SystemRoot: 'C:\\Windows',
@@ -267,8 +267,10 @@ describe('assess: regole generali', () => {
 
 describe('assess: il programma stesso (Ruling A)', () => {
   const selfDir = 'C:\\Users\\x\\AppData\\Local\\Temp\\XtremeMonitor';
-  const self = () => proc({ pid: 500, ppid: 1, name: 'Xtreme Monitor.exe', path: `${selfDir}\\Xtreme Monitor.exe`, sign: UNSIGNED });
-  const extra = { selfPid: 500, selfDir };
+  const exe = `${selfDir}\\Xtreme Monitor.exe`;
+  const self = () => proc({ pid: 500, ppid: 1, name: 'Xtreme Monitor.exe', path: exe, sign: UNSIGNED });
+  const selfPaths = buildSelfPaths({ platform: 'win32', env: WENV, execPath: exe, resourcesPath: `${selfDir}\\resources` });
+  const extra = { selfPid: 500, selfPaths };
 
   it('il processo dell app, non firmato in Temp con internet -> normale', () => {
     const p = self();
@@ -283,12 +285,59 @@ describe('assess: il programma stesso (Ruling A)', () => {
     const r = win([p, kid, grand], [conn(500), conn(501), conn(502)], {}, extra);
     expect(r.alerts).toEqual([]);
   });
-  it('un programma dentro la cartella dell app -> normale; fuori no', () => {
-    const inside = proc({ name: 'Xtreme Radio.exe', path: `${selfDir}\\sub\\radio.exe`, sign: UNSIGNED });
-    const outside = proc({ name: 'o.exe', path: 'C:\\Users\\x\\Downloads\\o.exe', sign: UNSIGNED });
-    const r = win([inside, outside], [conn(inside.pid), conn(outside.pid)], {}, extra);
-    expect(r.byPid.get(inside.pid).level).toBe(0);
-    expect(r.byPid.get(outside.pid).level).toBe(2);
+  it('l app stessa (maiuscole diverse) e il programma di supporto in resources -> normali; un vicino nella stessa cartella no', () => {
+    const me = proc({ name: 'Xtreme Monitor.exe', path: exe.toUpperCase(), sign: UNSIGNED });
+    const helper = proc({ name: 'xm-sensors.exe', path: `${selfDir}\\resources\\helpers\\xm-sensors.exe`, sign: UNSIGNED });
+    const sibling = proc({ name: 'Xtreme Radio.exe', path: `${selfDir}\\sub\\radio.exe`, sign: UNSIGNED });
+    const r = win([me, helper, sibling], [conn(me.pid), conn(helper.pid), conn(sibling.pid)], {}, extra);
+    expect(r.byPid.get(me.pid).level).toBe(0);
+    expect(r.byPid.get(helper.pid).level).toBe(0);
+    expect(r.byPid.get(sibling.pid).level).toBe(2);
+  });
+  it('exe portatile (PORTABLE_EXECUTABLE_FILE) -> normale', () => {
+    const env = { ...WENV, PORTABLE_EXECUTABLE_FILE: 'C:\\Users\\x\\Downloads\\XtremeMonitor.exe' };
+    const sp = buildSelfPaths({ platform: 'win32', env, execPath: exe, resourcesPath: `${selfDir}\\resources` });
+    const outer = proc({ name: 'XtremeMonitor.exe', path: 'c:\\users\\x\\downloads\\xtrememonitor.exe', sign: UNSIGNED });
+    const other = proc({ name: 'o.exe', path: 'C:\\Users\\x\\Downloads\\o.exe', sign: UNSIGNED });
+    const r = win([outer, other], [conn(outer.pid), conn(other.pid)], {}, { selfPaths: sp });
+    expect(r.byPid.get(outer.pid).level).toBe(0);
+    expect(r.byPid.get(other.pid).level).toBe(2);
+  });
+  it('exe in E:\\ (radice): un programma non firmato accanto resta segnalato', () => {
+    const sp = buildSelfPaths({ platform: 'win32', env: WENV, execPath: 'E:\\Xtreme Monitor.exe', resourcesPath: 'E:\\' });
+    expect(sp.dirs).toEqual([]);
+    const sib = proc({ name: 'evil.exe', path: 'E:\\evil.exe', sign: UNSIGNED });
+    const dl = proc({ name: 'd.exe', path: 'C:\\Users\\x\\Downloads\\d.exe', sign: UNSIGNED });
+    const r = win([sib, dl], [conn(sib.pid), conn(dl.pid)], {}, { selfPaths: sp });
+    expect(r.byPid.get(sib.pid).level).toBe(1);
+    expect(r.byPid.get(dl.pid).level).toBe(2);
+  });
+  it('exe in Downloads: un vicino non firmato resta segnalato (Downloads mai esente)', () => {
+    const dl = 'C:\\Users\\x\\Downloads';
+    const sp = buildSelfPaths({ platform: 'win32', env: WENV, execPath: `${dl}\\Xtreme Monitor.exe`, resourcesPath: dl });
+    expect(sp.dirs).toEqual([]);
+    const me = proc({ name: 'Xtreme Monitor.exe', path: `${dl}\\Xtreme Monitor.exe`, sign: UNSIGNED });
+    const sib = proc({ name: 'x.exe', path: `${dl}\\x.exe`, sign: UNSIGNED });
+    const r = win([me, sib], [conn(me.pid), conn(sib.pid)], {}, { selfPaths: sp });
+    expect(r.byPid.get(me.pid).level).toBe(0);
+    expect(r.byPid.get(sib.pid).level).toBe(2);
+  });
+  it('buildSelfPaths: mai la radice, Downloads, il profilo o Temp (né loro antenati) come cartella esente', () => {
+    for (const rp of ['C:\\', 'C:\\Users', 'C:\\Users\\x', 'C:\\Users\\x\\AppData\\Local\\Temp', 'C:\\Users\\x\\Downloads\\']) {
+      expect(buildSelfPaths({ platform: 'win32', env: WENV, execPath: 'C:\\a.exe', resourcesPath: rp }).dirs, rp).toEqual([]);
+    }
+    expect(buildSelfPaths({ platform: 'win32', env: WENV, execPath: 'C:\\a.exe', resourcesPath: 'C:\\Users\\x\\Downloads\\xm\\resources' }).dirs)
+      .toEqual(['C:\\Users\\x\\Downloads\\xm\\resources']);
+  });
+  it('Mac: tutto il pacchetto .app è esente; la cartella che lo contiene no', () => {
+    const app = '/Users/x/Downloads/Xtreme Monitor.app';
+    const sp = buildSelfPaths({ platform: 'darwin', env: MENV, execPath: `${app}/Contents/MacOS/Xtreme Monitor`, resourcesPath: `${app}/Contents/Resources` });
+    expect(sp.dirs).toEqual([app]);
+    const helper = proc({ name: 'xm-sensors', path: `${app}/Contents/Resources/helpers/xm-sensors`, sign: ADHOC });
+    const sib = proc({ name: 'drop', path: '/Users/x/Downloads/drop', sign: ADHOC });
+    const r = mac([helper, sib], [conn(helper.pid), conn(sib.pid)], {}, { selfPaths: sp });
+    expect(r.byPid.get(helper.pid).level).toBe(0);
+    expect(r.byPid.get(sib.pid).level).toBe(2);
   });
   it('CompanyName Xtreme Pc (senza maiuscole) -> normale; altro nome no', () => {
     // Si puo falsificare: accettato (vedi risk.js).
@@ -303,6 +352,17 @@ describe('assess: il programma stesso (Ruling A)', () => {
     const r = win([p], [conn(500, { remoteAddr: '203.0.113.9' })], { '203.0.113.9': ['feodo'] }, extra);
     expect(codes(r.byPid.get(500))).toEqual(['listed_ip']);
     expect(r.byPid.get(500).level).toBe(2);
+  });
+  it('orfano con ppid riutilizzato (avviato prima dell app) -> non è dell app (M1)', () => {
+    const T = 1_700_000_000_000;
+    const p = self();
+    const old = proc({ pid: 600, ppid: 500, name: 'old.exe', path: 'C:\\Users\\x\\Downloads\\old.exe', sign: UNSIGNED, startTime: T - 60_000 });
+    const kidOfOld = proc({ pid: 601, ppid: 600, name: 'k.exe', path: 'C:\\Users\\x\\Downloads\\k.exe', sign: UNSIGNED, startTime: T + 5000 });
+    const real = proc({ pid: 602, ppid: 500, name: 'h.exe', path: 'C:\\Users\\x\\Downloads\\h.exe', sign: UNSIGNED, startTime: T + 1000 });
+    const r = win([p, old, kidOfOld, real], [conn(600), conn(601), conn(602)], {}, { ...extra, selfStart: T });
+    expect(r.byPid.get(600).level).toBe(2);
+    expect(r.byPid.get(601).level).toBe(2);
+    expect(r.byPid.get(602).level).toBe(0);
   });
 });
 
@@ -336,9 +396,11 @@ describe('assess: Mac, percorsi reali e firme ad hoc (Ruling B/C)', () => {
     const p = proc({ name: 'App', path: '/private/var/folders/xx/yy/T/AppTranslocation/ABC/d/App.app/Contents/MacOS/App', sign: ADHOC });
     expect(mac([p], [conn(p.pid)]).byPid.get(p.pid).level).toBe(0);
   });
-  it('ad hoc nella cartella dell app stessa -> normale', () => {
-    const p = proc({ name: 'Xtreme Monitor', path: '/private/var/folders/xx/yy/T/xm/Xtreme Monitor', sign: ADHOC });
-    expect(mac([p], [conn(p.pid)], {}, { selfPid: 1, selfDir: '/private/var/folders/xx/yy/T/xm' }).byPid.get(p.pid).level).toBe(0);
+  it('ad hoc: l app stessa traslocata -> normale (percorso esatto e pacchetto)', () => {
+    const app = '/private/var/folders/xx/yy/T/AppTranslocation/ABC/d/Xtreme Monitor.app';
+    const sp = buildSelfPaths({ platform: 'darwin', env: MENV, execPath: `${app}/Contents/MacOS/Xtreme Monitor`, resourcesPath: `${app}/Contents/Resources` });
+    const p = proc({ name: 'Xtreme Monitor', path: `${app}/Contents/MacOS/Xtreme Monitor`, sign: ADHOC });
+    expect(mac([p], [conn(p.pid)], {}, { selfPid: 1, selfPaths: sp }).byPid.get(p.pid).level).toBe(0);
   });
 });
 

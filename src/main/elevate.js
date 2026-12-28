@@ -198,7 +198,20 @@ function createElevator({
   return { elevate, privilegedLsof, status, pawnio, consumeResume, stop };
 }
 
+// Windows: l'app gira come amministratore? `whoami /groups` elenca il livello di integrità del processo:
+// S-1-16-12288 = alto (amministratore con UAC accettato), S-1-16-16384 = sistema. Se whoami fallisce si
+// ripiega su `net session`, che riesce (codice 0) solo con i privilegi di amministratore.
+async function isWinAdmin(run) {
+  const w = await run('whoami', ['/groups']);
+  if (w && w.ok && typeof w.stdout === 'string' && w.stdout.trim() !== '') {
+    return /\bS-1-16-(12288|16384)\b/.test(w.stdout);
+  }
+  const n = await run('net', ['session']);
+  return Boolean(n && n.ok && n.code === 0);
+}
+
 module.exports = {
+  isWinAdmin,
   createElevator, buildMacLoopShell, appleScriptString, macLoopAppleScript, acquireLock,
   PAWNIO_PAGE, ELEVATED_ARG, FRESH_MS,
 };
