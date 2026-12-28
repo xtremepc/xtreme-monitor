@@ -21,6 +21,7 @@ const { createEnricher } = require('./enrich');
 const { createStore } = require('./store');
 const { createElevator, acquireLock } = require('./elevate');
 const { createKiller, createKillHandler, isProtected, selfTree } = require('./kill');
+const { createFake } = require('./fake');
 
 app.setPath('userData', resolveDataDir({
   platform: process.platform,
@@ -87,32 +88,61 @@ function isBlockedShortcut(input) {
   return false;
 }
 
-// Campioni di prestazioni verso la pagina: ogni secondo, ogni 5 s a finestra nascosta o ridotta a icona.
+// Fonti vere dei dati: prestazioni, processi (con firma e rischio), connessioni (con ip e rischio), avvisi, sensori.
 // hooks.onProcs(list): riceve l'elenco appena inviato alla pagina (per la chiusura dei processi).
-function attachScheduler(win, procs, conns, enricher, sensors, hooks) {
+function realSources(procs, conns, enricher, sensors, hooks) {
   const perf = createPerf({ si });
   // Ultimo conteggio connessioni per pid (dal task conns), applicato ai processi prima dell'invio.
   let connCounts = new Map();
+  return {
+    perf,
+    procs: async () => {
+      const raw = await procs.list();
+      // Protetti: processi vitali, l'app stessa e i suoi figli (kill.js).
+      const self = selfTree(raw, process.pid);
+      const list = raw.map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0,
+        protected: isProtected(p, process.platform, { selfPids: self }) }));
+      const out = enricher.onProcs(list); // firma (dalla cache) e rischio
+      hooks.onProcs(out);
+      return out;
+    },
+    conns: async () => {
+      const list = await conns.list();
+      connCounts = countByPid(list);
+      return enricher.onConns(list); // ip + rischio per connessione
+    },
+    alerts: () => enricher.alerts(),
+    sensors: () => sensors.latest(),
+  };
+}
+
+// Fonti finte (XM_FAKE_DATA=1, vedi fake.js): stessi canali e stesse forme, nessun comando di sistema.
+function fakeSources(fake) {
+  return {
+    perf: { sample: async () => fake.perfSample(), static: async () => fake.perfStatic() },
+    procs: async () => fake.snapshot().procs,
+    conns: async () => fake.snapshot().conns,
+    alerts: () => fake.snapshot().alerts,
+    sensors: () => fake.sensors(),
+  };
+}
+
+// Invio alla pagina. Prestazioni ogni secondo (ogni 5 s a finestra nascosta o ridotta a icona).
+function attachScheduler(win, src) {
   const send = (channel, data) => {
     if (!win.isDestroyed()) win.webContents.send(channel, data);
   };
   const scheduler = createScheduler({
     tasks: {
-      perf: { everyMs: 1000, hiddenEveryMs: 5000, channel: 'xm:perf', run: () => perf.sample() },
+      perf: { everyMs: 1000, hiddenEveryMs: 5000, channel: 'xm:perf', run: () => src.perf.sample() },
       // Processi: ogni 2 s, nessun invio a finestra nascosta.
       procs: {
         everyMs: 2000,
         hiddenEveryMs: null,
         channel: 'xm:procs',
         run: async () => {
-          const raw = await procs.list();
-          // Protetti: processi vitali, l'app stessa e i suoi figli (kill.js).
-          const self = selfTree(raw, process.pid);
-          const list = raw.map((p) => ({ ...p, conns: connCounts.get(p.pid) || 0,
-            protected: isProtected(p, process.platform, { selfPids: self }) }));
-          const out = enricher.onProcs(list); // firma (dalla cache) e rischio
-          hooks.onProcs(out);
-          send('xm:alerts', enricher.alerts());
+          const out = await src.procs();
+          send('xm:alerts', src.alerts());
           return out;
         },
       },
@@ -122,22 +152,20 @@ function attachScheduler(win, procs, conns, enricher, sensors, hooks) {
         hiddenEveryMs: null,
         channel: 'xm:conns',
         run: async () => {
-          const list = await conns.list();
-          connCounts = countByPid(list);
-          const out = enricher.onConns(list); // ip + rischio per connessione
-          send('xm:alerts', enricher.alerts());
+          const out = await src.conns();
+          send('xm:alerts', src.alerts());
           return out;
         },
       },
       // Sensori: ogni 2 s dall'ultima riga del programma di supporto; nessun invio a finestra nascosta.
       // Il programma resta acceso anche a finestra nascosta: costa pochissimo (una lettura ogni 2 s) e
       // sospenderlo farebbe scattare il controllo del silenzio (10 s) con riavvii inutili.
-      sensors: { everyMs: 2000, hiddenEveryMs: null, channel: 'xm:sensors', run: () => sensors.latest() },
+      sensors: { everyMs: 2000, hiddenEveryMs: null, channel: 'xm:sensors', run: () => src.sensors() },
     },
     send,
   });
   // Dati statici del sistema: una volta a pagina caricata e su richiesta.
-  const sendSystem = async () => send('xm:system', await perf.static());
+  const sendSystem = async () => send('xm:system', await src.perf.static());
   win.webContents.on('did-finish-load', () => { sendSystem().catch(() => {}); });
   for (const ev of ['hide', 'minimize']) win.on(ev, () => scheduler.setHidden(true));
   for (const ev of ['show', 'restore']) win.on(ev, () => scheduler.setHidden(false));
@@ -145,7 +173,7 @@ function attachScheduler(win, procs, conns, enricher, sensors, hooks) {
   scheduler.start();
 }
 
-function createWindow(procs, conns, enricher, sensors, hooks) {
+function createWindow(src) {
   const win = new BrowserWindow({
     width: 1180,
     height: 760,
@@ -173,7 +201,7 @@ function createWindow(procs, conns, enricher, sensors, hooks) {
     webContents.on('before-input-event', (e, input) => { if (isBlockedShortcut(input)) e.preventDefault(); });
   }
   win.loadFile(INDEX_HTML);
-  attachScheduler(win, procs, conns, enricher, sensors, hooks);
+  attachScheduler(win, src);
   win.on('page-title-updated', (e) => e.preventDefault());
   return win;
 }
@@ -204,6 +232,28 @@ function startSensors(elevator) {
   return sensors;
 }
 
+// Dati finti (XM_FAKE_DATA=1): nessun comando di sistema, nessuna rete, nessun programma di supporto.
+// XM_FAKE_PLATFORM=win|mac sceglie la variante; senza, quella del computer.
+function startFake() {
+  const want = process.env.XM_FAKE_PLATFORM;
+  const fake = createFake({ platform: want === 'win' || want === 'mac' ? want : (process.platform === 'win32' ? 'win' : 'mac') });
+  const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
+  registerAppIpc({
+    procs: { icon: fake.icon },
+    elevator: fake.elevator,
+    killHandler: (target, opts) => fake.kill(target, opts),
+    store,
+    platform: fake.platform,
+    elevatedFn: fake.elevator.isElevated,
+  });
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  const src = fakeSources(fake);
+  createWindow(src);
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(src);
+  });
+}
+
 function start() {
   app.on('second-instance', () => {
     const [win] = BrowserWindow.getAllWindows();
@@ -215,6 +265,7 @@ function start() {
 
   app.whenReady().then(() => {
     setupMenu();
+    if (process.env.XM_FAKE_DATA === '1') { startFake(); return; }
     const procs = createProcs({ si, run, platform: process.platform, getFileIcon: (p, o) => app.getFileIcon(p, o) });
     const store = createStore(path.join(app.getPath('userData'), 'prefs.json'));
     let sensors = null;
@@ -279,9 +330,10 @@ function start() {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     // Sensori dal programma di supporto, avviato una volta per tutta la vita dell'app.
     sensors = startSensors(elevator);
-    createWindow(procs, conns, enricher, sensors, hooks);
+    const src = realSources(procs, conns, enricher, sensors, hooks);
+    createWindow(src);
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(procs, conns, enricher, sensors, hooks);
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(src);
     });
   });
 

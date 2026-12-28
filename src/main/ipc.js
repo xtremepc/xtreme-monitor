@@ -30,16 +30,21 @@ async function isElevated({ elevator = null } = {}) {
 
 // procs: elenco processi; elevator: «Sblocca tutto» (elevate.js); killHandler: chiusura già validata
 // (kill.js, createKillHandler); store: preferenze condivise con l'elevatore.
-function registerAppIpc({ procs, elevator = null, killHandler = null, store = null, resume = null } = {}) {
+// platform e elevatedFn: solo per i dati finti (fake.js), che imitano Windows o Mac su qualsiasi computer.
+function registerAppIpc({ procs, elevator = null, killHandler = null, store = null, resume = null,
+  platform = process.platform, elevatedFn = null } = {}) {
   const prefs = store || createStore(path.join(app.getPath('userData'), 'prefs.json'));
+  const elevated = () => (elevatedFn ? elevatedFn() : isElevated({ elevator }));
   registerIpc({
     'store:get': () => prefs.get(),
     'store:set': (patch) => prefs.set(patch && typeof patch === 'object' ? patch : {}),
     'app:info': async () => ({
       version: app.getVersion(),
       locale: app.getLocale(),
-      platform: process.platform,
-      elevated: await isElevated({ elevator }),
+      // Paese delle impostazioni di sistema (per «Questo PC» sulla mappa): nessuna richiesta in rete.
+      region: app.getLocaleCountryCode() || null,
+      platform,
+      elevated: await elevated(),
       // Sezione da riprendere dopo il riavvio come amministratore (una volta sola), o null.
       resume,
     }),
@@ -51,8 +56,8 @@ function registerAppIpc({ procs, elevator = null, killHandler = null, store = nu
       return elevator.elevate({ view });
     },
     'app:elevation': async () => ({
-      platform: process.platform,
-      elevated: await isElevated({ elevator }),
+      platform,
+      elevated: await elevated(),
       ...(elevator ? { active: elevator.status().active } : { active: false }),
     }),
     'app:pawnioPage': () => (elevator ? elevator.pawnio() : { installed: false, page: PAWNIO_PAGE }),

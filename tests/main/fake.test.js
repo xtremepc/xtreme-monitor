@@ -1,0 +1,63 @@
+import { describe, it, expect } from 'vitest';
+import { createFake } from '../../src/main/fake';
+
+describe('dati finti (XM_FAKE_DATA)', () => {
+  for (const platform of ['win', 'mac']) {
+    it(`${platform}: ~25 processi, ~60 connessioni, ~8 paesi, forme giuste`, () => {
+      const f = createFake({ platform, now: () => 1_000_000 });
+      const s = f.snapshot();
+      expect(s.procs.length).toBeGreaterThanOrEqual(22);
+      expect(s.procs.length).toBeLessThanOrEqual(30);
+      expect(s.conns.length).toBeGreaterThanOrEqual(50);
+      expect(s.conns.length).toBeLessThanOrEqual(70);
+      const countries = new Set(s.conns.filter((c) => c.ip && c.ip.scope === 'public').map((c) => c.ip.countryCode));
+      expect(countries.size).toBeGreaterThanOrEqual(7);
+      expect(countries.size).toBeLessThanOrEqual(11);
+      for (const p of s.procs) {
+        expect(p).toEqual(expect.objectContaining({ pid: expect.any(Number), name: expect.any(String), displayName: expect.any(String), cpu: expect.any(Number), memBytes: expect.any(Number), conns: expect.any(Number), protected: expect.any(Boolean) }));
+        expect(p.risk).toEqual(expect.objectContaining({ level: expect.any(Number), reasons: expect.any(Array) }));
+        expect('sign' in p && 'company' in p).toBe(true);
+      }
+      for (const c of s.conns) {
+        expect(['tcp', 'udp']).toContain(c.proto);
+        expect(c.risk).toEqual(expect.objectContaining({ level: expect.any(Number) }));
+        if (c.remoteAddr) expect(c.ip).toEqual(expect.objectContaining({ scope: expect.any(String), listed: expect.any(Array) }));
+      }
+      // Un avviso sospetto (IP in lista) e uno da controllare (AnyDesk), dal motore vero.
+      const bad = s.alerts.find((a) => a.level === 2);
+      const warn = s.alerts.find((a) => a.level === 1);
+      expect(bad.reasons.map((r) => r.code)).toContain('listed_ip');
+      expect(warn.reasons.map((r) => r.code)).toEqual(['remote_access_active']);
+      expect(s.procs.find((p) => p.pid === warn.pid).name).toMatch(/^AnyDesk/);
+    });
+  }
+
+  it('sensori: GPU presente; su Windows la temperatura CPU manca per PawnIO', () => {
+    const win = createFake({ platform: 'win' }).sensors();
+    expect(win.gpus.length).toBeGreaterThan(0);
+    expect(win.cpu.tempC).toBeNull();
+    expect(win.missing).toContainEqual({ what: 'cpu.temp', why: 'needs_pawnio' });
+    const mac = createFake({ platform: 'mac' }).sensors();
+    expect(typeof mac.cpu.tempC).toBe('number');
+    expect(mac.gpus.length).toBeGreaterThan(0);
+  });
+
+  it('deterministici e in lento movimento', () => {
+    let t = 5_000_000;
+    const a = createFake({ platform: 'win', now: () => t });
+    const b = createFake({ platform: 'win', now: () => t });
+    expect(a.perfSample().cpu.load).toBe(b.perfSample().cpu.load);
+    const first = a.perfSample().cpu.load;
+    t += 4000;
+    expect(a.perfSample().cpu.load).not.toBe(first);
+  });
+
+  it('chiusura: protetti rifiutati, gli altri spariscono dall\'elenco', async () => {
+    const f = createFake({ platform: 'win' });
+    expect(await f.kill({ pid: 4 })).toEqual({ ok: false, reason: 'protected' });
+    const pid = f.snapshot().alerts.find((a) => a.level === 2).pid;
+    expect(await f.kill({ pid })).toEqual({ ok: true });
+    expect(f.snapshot().procs.some((p) => p.pid === pid)).toBe(false);
+    expect(await f.kill({ pid })).toEqual({ ok: false, reason: 'gone' });
+  });
+});
