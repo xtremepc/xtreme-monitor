@@ -186,6 +186,56 @@ describe('Prestazioni', () => {
   });
 });
 
+describe('nomi dei sensori comprensibili', () => {
+  it('etichette tecniche → nomi semplici, in italiano e in inglese', () => {
+    const en = createI18n({ it: itDict, en: enDict }, 'en').t;
+    const cases = [
+      ['PMU tdie3', 'Sensore CPU 3', 'CPU sensor 3'],
+      ['PMU tdev7', 'Sensore 7', 'Sensor 7'],
+      ['gas gauge battery', 'Batteria', 'Battery'],
+      ['gas gauge battery #2', 'Batteria 2', 'Battery 2'],
+      ['NAND CH0 temp', 'Memoria SSD', 'SSD memory'],
+      ['Samsung SSD 990 PRO 1TB Temperature', 'Samsung SSD 990 PRO 1TB', 'Samsung SSD 990 PRO 1TB'],
+      ['Pump', 'Pompa', 'Pump'],
+      ['System Fan #2', 'Ventola di sistema 2', 'System fan 2'],
+      ['GPU Tg0a', 'Sensore GPU 0a', 'GPU sensor 0a'],
+      ['Fan 1', 'Ventola 1', 'Fan 1'],
+      ['GPU 1', 'GPU 1', 'GPU 1'],
+    ];
+    for (const [raw, it, enText] of cases) {
+      expect(perf.sensorLabel(t, raw), raw).toBe(it);
+      expect(perf.sensorLabel(en, raw), raw).toBe(enText);
+    }
+  });
+  it('nella vista: nome semplice, etichetta originale come suggerimento', () => {
+    const { el } = mountWith(base({ sensors: snap({ temps: [{ group: 'cpu', label: 'PMU tdie1', c: 50 }], fans: [{ label: 'Pump', rpm: 2000 }] }) }));
+    const dts = [...el.querySelectorAll('.pf-group dt')];
+    expect(dts.map((d) => d.textContent)).toEqual(['Sensore CPU 1', 'Pompa']);
+    expect(dts.map((d) => d.title)).toEqual(['PMU tdie1', 'Pump']);
+    perf.unmount();
+  });
+});
+
+describe('GPU e modello', () => {
+  it('memoria unificata (Mac): solo la memoria in uso', () => {
+    const { el } = mountWith(base({ sensors: snap({ gpus: [gpu('Apple M6', { memUsed: 1.2 * GB, memTotal: null })] }) }));
+    expect(el.querySelector('.pf-gpu [data-k="mem"]').textContent).toBe(t('perf.gpu.memUsed', { used: '1,2 GB' }));
+    perf.unmount();
+  });
+  it('nome commerciale al posto dell\'identificativo; senza, l\'identificativo Mac va nel suggerimento', () => {
+    const { el } = mountWith(base({ system: { manufacturer: 'Apple Inc.', model: 'Mac18,1', modelName: 'MacBook Pro (14-inch, M6, 2026)' } }));
+    expect(el.querySelector('.vhead-sum').textContent).toBe('Apple Inc. MacBook Pro (14-inch, M6, 2026)');
+    expect(el.querySelector('.pf-system [data-k="model"]').textContent).toBe('MacBook Pro (14-inch, M6, 2026)');
+    expect(el.querySelector('.pf-system [data-k="model"]').title).toBe('Mac18,1');
+    perf.update({ ...base(), system: { manufacturer: 'Apple Inc.', model: 'Mac18,1', modelName: null }, changed: 'system' });
+    expect(el.querySelector('.vhead-sum').textContent).toBe('Apple Inc.');
+    expect(el.querySelector('.vhead-sum').title).toBe('Mac18,1');
+    perf.update({ ...base(), system: { manufacturer: 'Micro-Star', model: 'MS-7E26', modelName: null }, changed: 'system' });
+    expect(el.querySelector('.vhead-sum').textContent).toBe('Micro-Star MS-7E26');
+    perf.unmount();
+  });
+});
+
 describe('diskRows', () => {
   it('Mac: niente volumi interni di APFS, nomi comprensibili, nessuna etichetta tecnica', () => {
     const d = (mount, label) => ({ mount, label, size: 1, used: 1, readSec: null, writeSec: null });
@@ -252,6 +302,9 @@ describe('Informazioni e impostazioni', () => {
     expect(text).toContain('28/12/2026');
     const links = [...dlg.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links).toContain('https://db-ip.com');
+    expect(links).toContain('https://www.mozilla.org/MPL/2.0/');
+    expect(text).toContain('Natural Earth');
+    expect(text).toContain(t('about.lic.pd.atlas'));
     expect(links).toContain('https://xtremepc.it/download#xtreme-monitor');
     expect(links.every((u) => u.startsWith('https://'))).toBe(true);
     expect(links.some((u) => /www\.xtremepc/.test(u))).toBe(false);

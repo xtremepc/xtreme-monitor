@@ -1,5 +1,6 @@
 // Grafico a linea su canvas, nitido con devicePixelRatio. Si ridisegna solo quando arrivano valori nuovi
-// o cambia la dimensione. values: numeri 0..max (null = buco); la finestra è di `points` campioni.
+// o cambia la dimensione (dal ResizeObserver); a pagina nascosta non disegna e recupera al ritorno.
+// values: numeri 0..max (null = buco); la finestra è di `points` campioni.
 
 // Scala automatica per i riquadri piccoli (come la bozza: la linea usa tutta l'altezza): il picco più il 10%,
 // arrotondato alla decina, con un minimo di 40 e mai oltre 100. Il valore esatto è scritto accanto.
@@ -37,18 +38,31 @@ export function timeSeries(points, { end, spanMs = 300_000, stepMs = 1000, maxGa
 export function createLineChart(canvas, { color = '#C1272D', max = 100, points = 60, lineWidth = 2, fill = null } = {}) {
   const ctx = canvas.getContext('2d');
   let values = [];
+  // Dimensione in pixel CSS: arriva solo dal ResizeObserver (nessuna lettura del layout a ogni campione).
+  let css = { w: 0, h: 0 };
   let size = { w: 0, h: 0, dpr: 1 };
+  let pending = false; // valori arrivati a pagina nascosta: si disegnano al ritorno
+  let dead = false;
 
-  function resize() {
-    const r = canvas.getBoundingClientRect();
+  // Allinea la tela alla dimensione nota (e al devicePixelRatio, che può cambiare spostando la finestra).
+  function fit() {
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(r.width));
-    const h = Math.max(1, Math.round(r.height));
-    if (w === size.w && h === size.h && dpr === size.dpr) return false;
+    const w = Math.max(0, Math.round(css.w));
+    const h = Math.max(0, Math.round(css.h));
+    if (w === size.w && h === size.h && dpr === size.dpr) return;
     size = { w, h, dpr };
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    return true;
+  }
+
+  const isHidden = () => typeof document !== 'undefined' && document.hidden === true;
+
+  function paint() {
+    if (dead) return;
+    if (isHidden()) { pending = true; return; }
+    pending = false;
+    fit();
+    draw();
   }
 
   function draw() {
@@ -91,16 +105,25 @@ export function createLineChart(canvas, { color = '#C1272D', max = 100, points =
     }
   }
 
-  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (resize()) draw(); }) : null;
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+    const e = entries[entries.length - 1];
+    if (!e || !e.contentRect) return;
+    css = { w: e.contentRect.width, h: e.contentRect.height };
+    paint();
+  }) : null;
   if (ro) ro.observe(canvas);
-  resize();
+  const onVisible = () => { if (pending && !isHidden()) paint(); };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
 
   return {
     set(next) {
       values = Array.isArray(next) ? next.slice(-points) : [];
-      resize();
-      draw();
+      paint();
     },
-    destroy() { if (ro) ro.disconnect(); },
+    destroy() {
+      dead = true;
+      if (ro) ro.disconnect();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
+    },
   };
 }

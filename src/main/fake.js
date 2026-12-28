@@ -379,8 +379,8 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
 
   function perfStatic() {
     return win
-      ? { manufacturer: 'Micro-Star International Co., Ltd.', model: 'MS-7E26', os: 'Microsoft Windows 11 Pro', osVersion: '10.0.26100', cpu: 'AMD Ryzen 7 7800X3D', cores: 16, board: 'MAG B650 TOMAHAWK WIFI', gpusStatic: [{ name: 'AMD Radeon(TM) Graphics', vendor: 'Advanced Micro Devices, Inc.', vramMB: 512 }, { name: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', vramMB: 12282 }] }
-      : { manufacturer: 'Apple Inc.', model: 'Mac16,11', os: 'macOS', osVersion: '27.2.1', cpu: 'Apple M4 Pro', cores: 12, board: null, gpusStatic: [{ name: 'Apple M4 Pro', vendor: 'Apple', vramMB: null }] };
+      ? { manufacturer: 'Micro-Star International Co., Ltd.', model: 'MS-7E26', modelName: null, os: 'Microsoft Windows 11 Pro', osVersion: '10.0.26100', cpu: 'AMD Ryzen 7 7800X3D', cores: 16, board: 'MAG B650 TOMAHAWK WIFI', gpusStatic: [{ name: 'AMD Radeon(TM) Graphics', vendor: 'Advanced Micro Devices, Inc.', vramMB: 512 }, { name: 'NVIDIA GeForce RTX 4070', vendor: 'NVIDIA', vramMB: 12282 }] }
+      : { manufacturer: 'Apple Inc.', model: 'Mac16,8', modelName: 'MacBook Pro (14-inch, M4 Pro, 2024)', os: 'macOS', osVersion: '27.2.1', cpu: 'Apple M4 Pro', cores: 12, board: null, gpusStatic: [{ name: 'Apple M4 Pro', vendor: 'Apple', vramMB: null }] };
   }
 
   function sensors() {
@@ -412,7 +412,7 @@ function createFake({ platform = 'mac', now = Date.now } = {}) {
     return {
       source: 'mac',
       cpu: { tempC: Math.round((52 + wave(s, 17, 25) * 10) * 10) / 10, powerW: Math.round((6 + wave(s, 18, 6) * 9) * 10) / 10, clocksMHz: [] },
-      gpus: [{ name: 'Apple M4 Pro', vendor: 'Apple', loadPct: Math.round(4 + wave(s, 11, 10) * 14), tempC: Math.round(46 + wave(s, 12, 30) * 6), memUsed: null, memTotal: null, clockMHz: null, fanRpm: null, powerW: Math.round((1 + wave(s, 15, 9) * 4) * 10) / 10 }],
+      gpus: [{ name: 'Apple M4 Pro', vendor: 'Apple', loadPct: Math.round(4 + wave(s, 11, 10) * 14), tempC: Math.round(46 + wave(s, 12, 30) * 6), memUsed: 1.2 * GB + wave(s, 26, 40) * 0.3 * GB, memTotal: null, clockMHz: null, fanRpm: null, powerW: Math.round((1 + wave(s, 15, 9) * 4) * 10) / 10 }],
       temps: [
         { group: 'cpu', label: 'PMU tdie1', c: Math.round(52 + wave(s, 17, 25) * 10) }, { group: 'cpu', label: 'PMU tdie2', c: Math.round(54 + wave(s, 21, 25) * 10) },
         { group: 'cpu', label: 'PMU tdie3', c: Math.round(50 + wave(s, 22, 25) * 10) }, { group: 'cpu', label: 'PMU tdie4', c: Math.round(53 + wave(s, 23, 25) * 10) },

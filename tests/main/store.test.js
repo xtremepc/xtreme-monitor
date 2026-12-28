@@ -15,7 +15,7 @@ beforeEach(() => {
 describe('store', () => {
   it('default quando il file manca', () => {
     expect(createStore(file).get()).toEqual({
-      language: null, lastView: 'overview', resumeAfterElevate: null, lastUpdateCheck: 0,
+      language: null, lastView: 'overview', resumeAfterElevate: null, lastUpdateCheck: 0, lastUpdate: null,
     });
   });
 
@@ -29,7 +29,7 @@ describe('store', () => {
   it('scarta i valori di tipo sbagliato', () => {
     const s = createStore(file);
     const p = s.set({ language: 'fr', lastView: 'boh', resumeAfterElevate: 5, lastUpdateCheck: 'x' });
-    expect(p).toEqual({ language: null, lastView: 'overview', resumeAfterElevate: null, lastUpdateCheck: 0 });
+    expect(p).toEqual({ language: null, lastView: 'overview', resumeAfterElevate: null, lastUpdateCheck: 0, lastUpdate: null });
   });
 
   it('conserva resumeAfterElevate se è un oggetto', () => {
@@ -41,5 +41,16 @@ describe('store', () => {
     fs.writeFileSync(file, '{non json');
     expect(createStore(file).get().lastView).toBe('overview');
     expect(fs.readFileSync(file + '.bak', 'utf8')).toBe('{non json');
+  });
+
+  it('lastUpdate: solo { version x.y.z, url https del sito }', () => {
+    const s = createStore(file);
+    const ok = { version: '0.2.0', url: 'https://xtremepc.it/download#xtreme-monitor' };
+    expect(s.set({ lastUpdate: ok }).lastUpdate).toEqual(ok);
+    expect(createStore(file).get().lastUpdate).toEqual(ok);
+    for (const bad of [{ version: '0.2', url: ok.url }, { version: '0.2.0', url: 'https://evil.example/' },
+      { version: '0.2.0', url: 'http://xtremepc.it/' }, 'x', 5, { version: '0.2.0' }]) {
+      expect(s.set({ lastUpdate: bad }).lastUpdate).toBeNull();
+    }
   });
 });

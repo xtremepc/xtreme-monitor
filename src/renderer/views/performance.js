@@ -10,6 +10,7 @@ import { h, setText, setStyle, icon } from '../dom.js';
 import { showPawnio } from './dialogs.js';
 
 const SPAN_MS = 300_000; // 5 minuti
+const CORE_SPAN_MS = 60_000; // per core: l'ultimo minuto (riquadri piccoli: 5 minuti sarebbero illeggibili)
 const MAX_GAP_MS = 6500; // a finestra nascosta un campione ogni 5 s (più un po' di ritardo)
 // Ordine dei gruppi di sensori; quelli sconosciuti vanno in «Altro».
 export const SENSOR_GROUPS = ['cpu', 'gpu', 'storage', 'motherboard', 'battery', 'other'];
@@ -88,6 +89,31 @@ export function diskRows(disks, platform) {
   return out;
 }
 
+// Nomi dei sensori comprensibili: le etichette dei programmi di supporto sono tecniche («PMU tdie3»,
+// «gas gauge battery #2», «System Fan #1»). L'etichetta originale resta come suggerimento (title).
+const LABEL_RULES = [
+  [/^PMU(2?) tdie(\d+)$/i, (t, m) => t('sensor.cpu', { n: m[1] ? `${m[2]} (2)` : m[2] })],
+  [/^PMU(2?) tdev(\d+)$/i, (t, m) => t('sensor.dev', { n: m[1] ? `${m[2]} (2)` : m[2] })],
+  [/^gas gauge battery(?: #(\d+))?$/i, (t, m) => (m[1] ? t('sensor.battery.n', { n: m[1] }) : t('sensor.battery'))],
+  [/^NAND\b/i, (t) => t('sensor.nand')],
+  [/^Pump$/i, (t) => t('sensor.pump')],
+  [/^System Fan #(\d+)$/i, (t, m) => t('sensor.sysfan', { n: m[1] })],
+  [/^Fan (\d+)$/i, (t, m) => t('sensor.fan', { n: m[1] })],
+  [/^GPU Tg(\w+)$/i, (t, m) => t('sensor.gpu', { n: m[1] })],
+];
+
+export function sensorLabel(t, raw) {
+  const label = String(raw || '').trim();
+  for (const [re, fn] of LABEL_RULES) {
+    const m = re.exec(label);
+    if (m) return fn(t, m);
+  }
+  return label.replace(/\s+Temperature$/i, '');
+}
+
+// Identificativo tecnico del Mac («Mac18,1», «MacBookPro18,3»): non dice nulla a chi usa il computer.
+const isMacModelId = (m) => /^[A-Za-z]+\d+,\d+$/.test(String(m || ''));
+
 // Schede di rete interne (loopback): il traffico del computer con se stesso non è rete.
 const isLoopback = (name) => /^lo\d*$|loopback/i.test(String(name || ''));
 
@@ -103,9 +129,10 @@ function card(cls, title) {
 }
 
 // Riga «etichetta / valore»: il valore ha data-k per gli aggiornamenti (e per i test).
-function kv(parent, label, k) {
+function kv(parent, label, k, title = null) {
   const row = h('div', 'kv');
   const dt = h('dt', null, label);
+  if (title && title !== label) dt.title = title;
   const dd = h('dd', null, '');
   dd.dataset.k = k;
   row.append(dt, dd);
@@ -150,7 +177,7 @@ const isElevated = (state) => Boolean(state.elevation && state.elevation.elevate
 
 function buildCpu() {
   const { t } = S.ctx;
-  const C = card('pf-cpu pf-wide', t('perf.cpu'));
+  const C = card('pf-cpu', t('perf.cpu'));
   C.value = h('b', 'pf-big');
   C.model = h('span', 'pf-sub');
   C.head.append(C.value, C.model);
@@ -182,7 +209,7 @@ function buildCpu() {
   C.uptime = kv(dl, t('perf.uptime'), 'uptime');
   C.el.append(dl);
 
-  C.el.append(h('h3', 'pf-sub-title', t('perf.cores')));
+  C.el.append(h('h3', 'pf-sub-title', t('perf.cores.minute')));
   C.grid = h('div', 'pf-cores');
   C.el.append(C.grid);
   C.coreCells = [];
@@ -208,7 +235,7 @@ function ensureCores(n) {
     canvas.setAttribute('aria-label', S.ctx.t('perf.core.chart', { n: i + 1 }));
     cell.append(top, canvas);
     C.grid.append(cell);
-    const chart = createLineChart(canvas, { color: '#1C1D1F', max: 100, points: SPAN_MS / 1000, lineWidth: 1.1, fill: 'rgba(28, 29, 31, .07)' });
+    const chart = createLineChart(canvas, { color: '#1C1D1F', max: 100, points: CORE_SPAN_MS / 1000, lineWidth: 1.2, fill: 'rgba(28, 29, 31, .08)' });
     S.charts.push(chart);
     C.coreCells.push({ cell, val, chart });
   }
@@ -224,16 +251,20 @@ function renderCpu(state) {
   setVal(C.speed, fmtGHz(cpu ? cpu.speedGHz : null));
   setVal(C.cores, isNum(state.system && state.system.cores) ? fmtCount(state.system.cores) : (cpu && cpu.perCore.length ? fmtCount(cpu.perCore.length) : na()));
   setVal(C.uptime, fmtUptime(p ? p.uptime : null));
+  const per = cpu && Array.isArray(cpu.perCore) ? cpu.perCore : [];
+  ensureCores(per.length);
+  C.coreCells.forEach((c, i) => setText(c.val, fmtPct(per[i])));
+  // A pagina nascosta i grafici non si calcolano: la storia continua in app.js e al ritorno si ridisegna tutto.
+  if (document.hidden) return;
   // Storia: dai campioni degli ultimi 5 minuti (state.perfHistory: { t, load, perCore }).
   const hist = Array.isArray(state.perfHistory) ? state.perfHistory : [];
   const end = p && isNum(p.t) ? p.t : (hist.length ? hist[hist.length - 1].t : null);
   const opts = { end, spanMs: SPAN_MS, stepMs: 1000, maxGapMs: MAX_GAP_MS };
   C.chart.set(timeSeries(hist.map((x) => [x.t, x.load]), opts));
-  const per = cpu && Array.isArray(cpu.perCore) ? cpu.perCore : [];
-  ensureCores(per.length);
+  const recent = hist.filter((x) => end === null || x.t >= end - CORE_SPAN_MS - MAX_GAP_MS);
+  const coreOpts = { ...opts, spanMs: CORE_SPAN_MS };
   C.coreCells.forEach((c, i) => {
-    setText(c.val, fmtPct(per[i]));
-    c.chart.set(timeSeries(hist.map((x) => [x.t, Array.isArray(x.perCore) ? x.perCore[i] : null]), opts));
+    c.chart.set(timeSeries(recent.map((x) => [x.t, Array.isArray(x.perCore) ? x.perCore[i] : null]), coreOpts));
   });
 }
 
@@ -356,6 +387,7 @@ function renderGpus(state) {
     setVal(G.temp, fmtTemp(g.tempC));
     let mem = na();
     if (isNum(g.memUsed) && isNum(g.memTotal)) mem = t('perf.of', { used: fmtBytes(g.memUsed), total: fmtBytes(g.memTotal) });
+    else if (isNum(g.memUsed)) mem = t('perf.gpu.memUsed', { used: fmtBytes(g.memUsed) }); // memoria unificata (Mac)
     else if (isNum(g.memTotal)) mem = fmtBytes(g.memTotal);
     setVal(G.memv, mem);
     setVal(G.clock, fmtMHz(g.clockMHz));
@@ -430,7 +462,7 @@ function renderHealth(state) {
   if (D.hkey !== key) {
     D.hkey = key;
     D.health.replaceChildren();
-    D.hrows = list.map((d) => kv(D.health, d.name || t('perf.disk.unknown'), 'health'));
+    D.hrows = list.map((d) => (d.name ? kv(D.health, sensorLabel(t, d.name), 'health', d.name) : kv(D.health, t('perf.disk.unknown'), 'health')));
   }
   D.healthTitle.hidden = !list.length;
   D.health.hidden = !list.length;
@@ -529,7 +561,7 @@ function renderBattery(state) {
 // ---- Temperature e ventole ----
 
 function buildSensors() {
-  const T = card('pf-sensors pf-wide', S.ctx.t('perf.sensors'));
+  const T = card('pf-sensors', S.ctx.t('perf.sensors'));
   T.body = h('div', 'pf-groups');
   T.msg = h('p', 'pf-empty');
   T.el.append(T.body, T.msg);
@@ -558,7 +590,7 @@ function renderSensors(state) {
       const dl = h('dl', 'pf-kvs');
       const open = T.open.has(g.id);
       const shown = open ? g.items : g.items.slice(0, SHOWN_PER_GROUP);
-      for (const it of shown) T.vals.push({ g: g.id, label: it.label, dd: kv(dl, it.label, g.kind) });
+      for (const it of shown) T.vals.push({ g: g.id, label: it.label, dd: kv(dl, sensorLabel(t, it.label), g.kind, it.label) });
       box.append(dl);
       if (g.items.length > SHOWN_PER_GROUP) {
         const more = h('button', 'link-btn pf-more', open ? t('perf.less') : t('perf.more', { n: fmtCount(g.items.length) }));
@@ -594,7 +626,7 @@ function renderSensors(state) {
 // ---- Valori non disponibili ----
 
 function buildMissing() {
-  const X = card('pf-missing pf-wide', S.ctx.t('perf.missing'));
+  const X = card('pf-missing', S.ctx.t('perf.missing'));
   X.sub = h('p', 'pf-note', S.ctx.t('perf.missing.sub'));
   X.list = h('ul', 'pf-miss-list');
   X.el.append(X.sub, X.list);
@@ -653,11 +685,15 @@ function renderSystem(state) {
   const Y = S.system;
   const s = state.system || {};
   setVal(Y.maker, s.manufacturer || na());
-  setVal(Y.model, s.model || na());
+  setVal(Y.model, s.modelName || s.model || na());
+  Y.model.title = s.modelName && s.model ? s.model : '';
   setVal(Y.os, [s.os, s.osVersion].filter(Boolean).join(' ') || na());
   setVal(Y.cpu, s.cpu ? (isNum(s.cores) ? `${s.cpu} · ${tn(S.ctx.t, 'perf.cores.n', s.cores, fmtCount)}` : s.cpu) : na());
   setVal(Y.board, s.board || na());
-  setText(S.sum, [s.manufacturer, s.model].filter(Boolean).join(' '));
+  // Titolo: produttore e nome commerciale; l'identificativo del Mac solo come suggerimento.
+  const model = s.modelName || (isMacModelId(s.model) ? null : s.model);
+  setText(S.sum, [s.manufacturer, model].filter(Boolean).join(' '));
+  S.sum.title = s.model && s.model !== model ? s.model : '';
 }
 
 // ---- Interfaccia della vista ----
@@ -679,11 +715,14 @@ export function mount(el, ctx) {
   S.sensors = buildSensors();
   S.missing = buildMissing();
   S.system = buildSystem();
-  const grid = h('div', 'pf-grid');
-  // Ordine: CPU (larga), memoria e GPU, dischi e rete (+ batteria), sensori (larga), mancanti, sistema.
-  grid.append(S.cpu.el, S.mem.el, S.disks.el, S.net.el, S.sensors.el, S.missing.el, S.system.el);
-  root.append(head, grid);
+  // CPU in alto; poi due colonne che si riempiono come una bacheca (ogni scheda alta quanto serve):
+  // memoria e GPU, dischi, rete, batteria, sistema; sotto, larghe, temperature e valori non disponibili.
+  const cols = h('div', 'pf-cols');
+  cols.append(S.mem.el, S.disks.el, S.net.el, S.system.el);
+  root.append(head, S.cpu.el, cols, S.sensors.el, S.missing.el);
   el.append(root);
+  S.onVisible = () => { if (!document.hidden && S) renderCpu(S.ctx.state()); };
+  document.addEventListener('visibilitychange', S.onVisible);
   const state = ctx.state();
   renderAll(state);
 }
@@ -724,5 +763,6 @@ export function update(data) {
 export function unmount() {
   if (!S) return;
   for (const c of S.charts) c.destroy();
+  document.removeEventListener('visibilitychange', S.onVisible);
   S = null;
 }

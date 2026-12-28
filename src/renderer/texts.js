@@ -39,7 +39,7 @@ export function textKeys() {
     ...SENSOR_GROUP_KEYS.map((g) => `group.${g}`),
     // Finestra Informazioni (views/dialogs.js): descrizioni e licenze scritte nelle tabelle.
     'about.tp.electron', 'about.tp.si', 'about.tp.mmdb', 'about.tp.lhm', 'about.tp.archivo', 'about.tp.dbip', 'about.tp.atlas',
-    'about.lic.pd', 'about.lic.terms', 'about.lic.public', 'about.source',
+    'about.lic.pd.atlas', 'about.lic.terms', 'about.lic.public', 'about.source',
     'about.list.ipsum', 'about.list.spamhaus', 'about.list.tor', 'about.list.feodo',
     // Prestazioni: chiavi scelte con un'espressione (views/performance.js).
     'perf.disk.mac.system', 'perf.disk.mac.data', 'perf.battery.charging', 'perf.battery.discharging',

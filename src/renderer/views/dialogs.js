@@ -147,10 +147,11 @@ const THIRD_PARTY = [
   { name: 'Electron', desc: 'about.tp.electron', lic: 'MIT', url: 'https://github.com/electron/electron' },
   { name: 'systeminformation', desc: 'about.tp.si', lic: 'MIT', url: 'https://github.com/sebhildebrandt/systeminformation' },
   { name: 'mmdb-lib', desc: 'about.tp.mmdb', lic: 'MIT', url: 'https://github.com/runk/mmdb-lib' },
-  { name: 'LibreHardwareMonitorLib', desc: 'about.tp.lhm', lic: 'MPL 2.0', url: 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor', urlKey: 'about.source' },
+  { name: 'LibreHardwareMonitorLib', desc: 'about.tp.lhm', lic: 'MPL 2.0', licUrl: 'https://www.mozilla.org/MPL/2.0/', url: 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor', urlKey: 'about.source' },
   { name: 'Archivo', desc: 'about.tp.archivo', lic: 'SIL OFL 1.1', url: 'https://github.com/Omnibus-Type/Archivo', text: 'font' },
   { name: 'DB-IP Lite', desc: 'about.tp.dbip', lic: 'CC BY 4.0', licUrl: 'https://creativecommons.org/licenses/by/4.0/', cite: 'IP Geolocation by DB-IP', url: 'https://db-ip.com' },
-  { name: 'world-atlas · Natural Earth', desc: 'about.tp.atlas', licKey: 'about.lic.pd', url: 'https://github.com/topojson/world-atlas' },
+  // Dati di Natural Earth (pubblico dominio) presi tramite il pacchetto world-atlas (licenza ISC).
+  { name: 'Natural Earth', desc: 'about.tp.atlas', licKey: 'about.lic.pd.atlas', url: 'https://github.com/topojson/world-atlas' },
 ];
 
 // Liste di IP (nomi di src/main/lists.js): fonte e condizioni; la data arriva da xm.lists.info().

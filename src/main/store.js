@@ -1,12 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { VIEWS, sanitizeResume } = require('./resume');
+const { sanitizeSaved } = require('./updates');
 
 const DEFAULTS = {
   language: null,
   lastView: 'overview',
   resumeAfterElevate: null,
   lastUpdateCheck: 0,
+  lastUpdate: null, // ultimo avviso di nuova versione { version, url } (updates.js)
 };
 
 // Rende valide le preferenze: scarta i campi di tipo sbagliato.
@@ -17,6 +19,7 @@ function sanitize(raw) {
     lastView: VIEWS.includes(p.lastView) ? p.lastView : DEFAULTS.lastView,
     resumeAfterElevate: sanitizeResume(p.resumeAfterElevate),
     lastUpdateCheck: Number.isFinite(p.lastUpdateCheck) ? p.lastUpdateCheck : 0,
+    lastUpdate: sanitizeSaved(p.lastUpdate),
   };
 }
 

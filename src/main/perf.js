@@ -1,4 +1,5 @@
 // Campioni di prestazioni da systeminformation (PerfSample + diskIO:{ readSec, writeSec } di sistema, byte/s). Ogni valore mancante è null, mai 0 o inventato.
+const os = require('node:os');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const val = (r) => (r.status === 'fulfilled' ? r.value : null);
 
@@ -45,7 +46,14 @@ function mapBattery(b) {
   };
 }
 
-function createPerf({ si, now = Date.now }) {
+function friendlyModel(sys) {
+  const v = typeof sys?.version === 'string' ? sys.version.trim() : '';
+  if (!v || v === sys.model || !/[A-Za-z]{3}/.test(v) || !/\s/.test(v)) return null;
+  if (/default|to be filled|system version|not applicable|not specified|o\.e\.m|^\d/i.test(v)) return null;
+  return v;
+}
+
+function createPerf({ si, now = Date.now, uptimeFn = () => os.uptime() }) {
   let cpuModel = null;
 
   async function sample() {
@@ -63,9 +71,10 @@ function createPerf({ si, now = Date.now }) {
     const netList = Array.isArray(val(net)) ? val(net) : [];
     const fsList = Array.isArray(val(fs)) ? val(fs) : [];
     const iov = val(io);
-    // si.time() è sincrona nelle versioni vecchie e restituisce una Promise in quelle nuove (6.x): vanno bene entrambe.
-    let t = null;
-    try { t = await si.time(); } catch { t = null; }
+    // Tempo di accensione da Node (os.uptime): si.time() sul Mac avvia una shell (date, ls) a ogni chiamata,
+    // cioè un processo al secondo che comparirebbe nel nostro stesso elenco.
+    let up = null;
+    try { up = num(uptimeFn()); } catch { up = null; }
 
     const ifaces = netList.map((n) => ({ name: n.iface, rxSec: num(n.rx_sec), txSec: num(n.tx_sec) }));
     const devices = iov && Array.isArray(iov.disks) ? iov.disks : [];
@@ -95,7 +104,7 @@ function createPerf({ si, now = Date.now }) {
       // Velocità disco di sistema in byte/s (somma di disksIO().disks[]), null se non disponibile.
       diskIO: { readSec: sumKnown(devices, 'rx_sec'), writeSec: sumKnown(devices, 'wx_sec') },
       battery: mapBattery(val(bat)),
-      uptime: t ? num(t.uptime) : null,
+      uptime: up,
     };
   }
 
@@ -108,6 +117,9 @@ function createPerf({ si, now = Date.now }) {
     return {
       manufacturer: sys?.manufacturer || null,
       model: sys?.model || null,
+      // Nome commerciale (Mac: si.system().version = «MacBook Pro (14-inch, M6, 2026)»); sui PC version è spesso
+      // un segnaposto del produttore («1.0», «Default string», «To be filled by O.E.M.»): allora null.
+      modelName: friendlyModel(sys),
       os: os?.distro || null,
       osVersion: os?.release || null,
       cpu: cpuName,

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createPerf } = require('../../src/main/perf.js');
@@ -39,10 +39,16 @@ describe('perf.sample', () => {
     expect(s.disks[0].readSec).toBe(4096);
     expect(s.disks[0].writeSec).toBe(2048);
     expect(s.battery).toEqual({ percent: 80, charging: true, healthPct: 90, cycles: 120 });
-    expect(s.uptime).toBe(1234);
-    // systeminformation 6: time() restituisce una Promise
-    const p2 = createPerf({ si: { ...fakeSi(), time: async () => ({ uptime: 99 }) } });
-    expect((await p2.sample()).uptime).toBe(99);
+    expect(typeof s.uptime).toBe('number');
+  });
+
+  it('tempo di accensione da os.uptime, mai da si.time (che sul Mac avvia una shell)', async () => {
+    const time = vi.fn(() => ({ uptime: 1 }));
+    const perf = createPerf({ si: fakeSi({ time }), uptimeFn: () => 1234 });
+    expect((await perf.sample()).uptime).toBe(1234);
+    expect(time).not.toHaveBeenCalled();
+    const bad = createPerf({ si: fakeSi(), uptimeFn: () => { throw new Error('x'); } });
+    expect((await bad.sample()).uptime).toBeNull();
   });
 
   it('valori mancanti di si → null, non 0', async () => {
@@ -148,9 +154,18 @@ describe('perf.static', () => {
     });
     const st = await perf.static();
     expect(st).toEqual({
-      manufacturer: 'ACME', model: 'X1', os: 'Windows 11', osVersion: '10.0.22631',
+      manufacturer: 'ACME', model: 'X1', modelName: null, os: 'Windows 11', osVersion: '10.0.22631',
       cpu: 'Intel Core i7', cores: 8, board: 'B550',
       gpusStatic: [{ name: 'RTX 4070', vendor: 'NVIDIA', vramMB: 12288 }, { name: 'iGPU', vendor: null, vramMB: null }],
     });
+  });
+
+  it('nome commerciale del modello quando c\'è (Mac: «MacBook Pro (14-inch, M6, 2026)» invece di «Mac18,1»)', async () => {
+    const mk = (system) => createPerf({ si: fakeSi({ system: async () => system, osInfo: async () => ({}), cpu: async () => ({}), baseboard: async () => ({}), graphics: async () => ({}) }) });
+    expect((await mk({ manufacturer: 'Apple Inc.', model: 'Mac18,1', version: 'MacBook Pro (14-inch, M6, 2026)' }).static()).modelName)
+      .toBe('MacBook Pro (14-inch, M6, 2026)');
+    for (const version of ['1.0', 'Default string', 'To be filled by O.E.M.', 'System Version', '', undefined, 'X1']) {
+      expect((await mk({ manufacturer: 'ACME', model: 'X1', version }).static()).modelName, String(version)).toBeNull();
+    }
   });
 });

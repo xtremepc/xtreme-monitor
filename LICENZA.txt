@@ -45,14 +45,14 @@ il Software e cancellalo.
    c) il carattere Archivo (SIL Open Font License 1.1, il cui testo è incluso nel Software);
    d) gli archivi «IP to Country Lite» e «IP to ASN Lite» di DB-IP (licenza Creative Commons
       Attribuzione 4.0): IP Geolocation by DB-IP (https://db-ip.com);
-   e) i confini dei paesi di Natural Earth tramite world-atlas (pubblico dominio), da cui sono
-      ricavati i puntini della mappa;
+   e) i confini dei paesi di Natural Earth (pubblico dominio), tramite world-atlas (licenza ISC),
+      da cui sono ricavati i puntini della mappa;
    f) le liste pubbliche di indirizzi IP malevoli, ciascuna con le condizioni della sua fonte:
       IPsum livello 5 (Unlicense), Spamhaus DROP (condizioni d'uso di Spamhaus), elenco dei nodi
       di uscita di Tor (Tor Project) e Feodo Tracker di abuse.ch (CC0). Le liste appartengono ai
       rispettivi autori; il Titolare non le controlla e non ne garantisce la correttezza.
-   L'elenco completo, con le fonti e le date delle liste, è nella finestra «Impostazioni e info»
-   del Software.
+   L'elenco completo, con le fonti e le date delle liste, è nella finestra «Impostazioni e
+   informazioni» del Software.
 
 5. NATURA INDICATIVA DEGLI AVVISI
    Il Software mostra cosa succede nel computer e segnala, con livelli come «da controllare» o
@@ -90,7 +90,7 @@ il Software e cancellalo.
    indirizzi IP si analizzano solo sul computer; paese e proprietario degli indirizzi si
    leggono dagli archivi DB-IP inclusi nel Software, senza richieste in rete. Per funzionare il
    Software si collega soltanto a:
-   a) le fonti delle liste di IP, per scaricarle all'avvio e ogni 12 ore:
+   a) le fonti delle liste di IP, per scaricarle all'avvio e poi al massimo ogni 12 ore:
       raw.githubusercontent.com (IPsum), www.spamhaus.org (DROP), check.torproject.org (Tor) e
       feodotracker.abuse.ch (Feodo Tracker);
    b) il sito del Titolare, all'indirizzo https://xtremepc.it/monitor/version.json, al massimo

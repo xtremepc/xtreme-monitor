@@ -6,7 +6,8 @@ const { resolveDataDir } = require('./paths');
 
 const si = require('systeminformation');
 const { Reader } = require('mmdb-lib');
-const { registerAppIpc, isHttps, isElevated } = require('./ipc');
+const { registerAppIpc, isElevated } = require('./ipc');
+const { isAllowedExternal } = require('./links');
 const { createSensors, resolveHelperPath } = require('./sensors');
 const childProcess = require('node:child_process');
 const { createPerf } = require('./perf');
@@ -190,9 +191,9 @@ function createWindow(src) {
     },
   });
   const { webContents } = win;
-  // Nessuna nuova finestra (window.open, clic centrale, Maiusc+clic): i link https vanno al browser.
+  // Nessuna nuova finestra (window.open, clic centrale, Maiusc+clic): i link ammessi (links.js) vanno al browser.
   webContents.setWindowOpenHandler(({ url }) => {
-    if (isHttps(url)) shell.openExternal(url).catch(() => {});
+    if (isAllowedExternal(url)) shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
   // La pagina resta sempre l'app: un link o un file trascinato non la sostituisce.
@@ -317,6 +318,8 @@ function start() {
       currentVersion: app.getVersion(),
       getLastCheck: () => store.get().lastUpdateCheck,
       setLastCheck: (v) => store.set({ lastUpdateCheck: v }),
+      getSaved: () => store.get().lastUpdate,
+      setSaved: (v) => store.set({ lastUpdate: v }),
       headers: { 'User-Agent': userAgent },
     });
     registerAppIpc({ procs, elevator, killHandler, store, resume, updater, listsInfo: () => lists.info() });

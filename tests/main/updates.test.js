@@ -4,7 +4,8 @@ import { isNewer, checkUpdate, VERSION_URL, DEFAULT_PAGE } from '../../src/main/
 // Test della radio adattati: stesso confronto, stesso giorno di attesa, indirizzi del Monitor.
 const DAY = 86400000;
 const PAGE = 'https://xtremepc.it/download#xtreme-monitor';
-const reply = (body, ok = true) => vi.fn(async () => ({ ok, json: async () => body }));
+// Risposta finta: il corpo si legge come testo (come fa checkUpdate), url = indirizzo finale.
+const reply = (body, ok = true, url = VERSION_URL) => vi.fn(async () => ({ ok, url, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) }));
 const run = (fetch, over = {}) => checkUpdate({
   fetch, currentVersion: '0.1.0', lastCheck: 0, now: 10 * DAY, ...over,
 });
@@ -65,7 +66,7 @@ describe('updates: version.json più nuovo → avviso; malformato → niente', (
     expect(await run(reply(null))).toBeNull();
     expect(await run(reply({ version: '0.2' }))).toBeNull();
     expect(await run(reply({ version: '0.2.0' }, false))).toBeNull();
-    expect(await run(vi.fn(async () => ({ ok: true, json: async () => { throw new SyntaxError('html'); } })))).toBeNull();
+    expect(await run(reply('<html>errore</html>'))).toBeNull();
     expect(await run(vi.fn(async () => { throw new Error('offline'); }))).toBeNull();
   });
   it('segnala il controllo riuscito solo dopo una risposta valida', async () => {
@@ -85,13 +86,74 @@ describe('updates: version.json più nuovo → avviso; malformato → niente', (
   });
 });
 
+describe('updates: difese', () => {
+  it('niente redirect: la richiesta li rifiuta e un url finale fuori dal sito → null', async () => {
+    const fetch = reply({ version: '0.2.0' });
+    await run(fetch);
+    expect(fetch.mock.calls[0][1].redirect).toBe('error');
+    expect(await run(reply({ version: '0.2.0' }, true, 'https://evil.example/version.json'))).toBeNull();
+  });
+  it('risposta oltre 4 KB → null (senza leggerla come JSON)', async () => {
+    const big = JSON.stringify({ version: '0.2.0', pad: 'x'.repeat(5000) });
+    expect(await run(reply(big))).toBeNull();
+  });
+  it('ultimo controllo nel futuro (orologio spostato) → si controlla lo stesso', async () => {
+    const fetch = reply({ version: '0.2.0' });
+    expect(await run(fetch, { lastCheck: 20 * DAY })).toEqual(expect.objectContaining({ available: true }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('server che non risponde → null dopo il tempo massimo', async () => {
+    vi.useFakeTimers();
+    try {
+      const hang = vi.fn((_url, { signal }) => new Promise((_res, rej) => { signal.addEventListener('abort', () => rej(new Error('abort'))); }));
+      const p = run(hang);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await p).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('createUpdater (avvio e controlli periodici)', () => {
-  it('ricorda l\'ultima risposta valida: i controlli successivi nello stesso giorno la ripetono', async () => {
+  it('avviso salvato nelle preferenze: si mostra subito al nuovo avvio e resta finché un controllo non lo sostituisce', async () => {
+    const { createUpdater } = await import('../../src/main/updates.js');
+    let saved = { version: '0.2.0', url: PAGE };
+    let t = 10 * DAY;
+    const fetch = reply({ version: '0.1.0', url: PAGE });
+    const up = createUpdater({ fetch, currentVersion: '0.1.0', getLastCheck: () => 10 * DAY - 3600_000, setLastCheck: () => {},
+      getSaved: () => saved, setSaved: (v) => { saved = v; }, now: () => t });
+    // Controllato da poco: niente rete, ma l'avviso salvato resta
+    expect(await up.check()).toEqual({ available: true, version: '0.2.0', url: PAGE });
+    expect(fetch).not.toHaveBeenCalled();
+    // Il giorno dopo il sito dice 0.1.0 (nessuna novità): l'avviso sparisce anche dalle preferenze
+    t += DAY;
+    expect(await up.check()).toEqual({ available: false, version: '0.1.0', url: PAGE });
+    expect(saved).toBeNull();
+  });
+  it('avviso salvato di una versione già installata → non si mostra', async () => {
+    const { createUpdater } = await import('../../src/main/updates.js');
+    const up = createUpdater({ fetch: reply({}), currentVersion: '0.2.0', getLastCheck: () => 10 * DAY, setLastCheck: () => {},
+      getSaved: () => ({ version: '0.2.0', url: PAGE }), setSaved: () => {}, now: () => 10 * DAY });
+    expect(await up.check()).toBeNull();
+  });
+  it('risposta positiva salvata nelle preferenze', async () => {
+    const { createUpdater } = await import('../../src/main/updates.js');
+    let saved = null;
+    const up = createUpdater({ fetch: reply({ version: '0.3.0', url: PAGE }), currentVersion: '0.1.0', getLastCheck: () => 0, setLastCheck: () => {},
+      getSaved: () => saved, setSaved: (v) => { saved = v; }, now: () => 10 * DAY });
+    await up.check();
+    expect(saved).toEqual({ version: '0.3.0', url: PAGE });
+  });
+
+  it('ricorda l\'ultima risposta positiva: i controlli successivi nello stesso giorno la ripetono senza rete', async () => {
     const { createUpdater } = await import('../../src/main/updates.js');
     let last = 0;
     let t = 10 * DAY;
     const fetch = reply({ version: '0.2.0', url: PAGE });
-    const up = createUpdater({ fetch, currentVersion: '0.1.0', getLastCheck: () => last, setLastCheck: (v) => { last = v; }, now: () => t });
+    let saved = null;
+    const up = createUpdater({ fetch, currentVersion: '0.1.0', getLastCheck: () => last, setLastCheck: (v) => { last = v; },
+      getSaved: () => saved, setSaved: (v) => { saved = v; }, now: () => t });
     expect(await up.check()).toEqual({ available: true, version: '0.2.0', url: PAGE });
     t += 3600_000;
     expect(await up.check()).toEqual({ available: true, version: '0.2.0', url: PAGE });

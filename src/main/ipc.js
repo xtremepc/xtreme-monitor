@@ -4,6 +4,7 @@ const { createStore, VIEWS } = require('./store');
 const { sanitizeFilters } = require('./resume');
 const { PAWNIO_PAGE } = require('./elevate');
 const { run } = require('./run');
+const { isAllowedExternal } = require('./links');
 
 // Lega ogni funzione al canale `xm:<nome>`.
 function registerIpc(handlers) {
@@ -76,7 +77,8 @@ function registerAppIpc({ procs, elevator = null, killHandler = null, store = nu
     },
     'app:pawnioPage': () => (elevator ? elevator.pawnio() : { installed: false, page: PAWNIO_PAGE }),
     openExternal: async (url) => {
-      if (typeof url !== 'string' || !isHttps(url)) return false;
+      // Solo https verso i siti ammessi (links.js).
+      if (!isAllowedExternal(url)) return false;
       await shell.openExternal(url);
       return true;
     },
