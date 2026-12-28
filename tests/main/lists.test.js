@@ -111,6 +111,23 @@ describe('createLists', () => {
     expect(l.info()[0].from).toBe('cache');
   });
 
+  it('risposta vuota (200) non cancella una lista buona e non si riscarica subito', async () => {
+    fs.writeFileSync(path.join(dir, 'feodo.txt'), '3.3.3.3\n');
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ 'feodo.txt': 0 }));
+    const fetch = vi.fn(async () => ok('  \n# solo commenti\n'));
+    let t = H12 * 3;
+    const l = createLists({ fetch, dir, bundledDir, now: () => t, sources: [sources[0]] });
+    await l.refresh();
+    expect(l.match('3.3.3.3')).toEqual(['feodo']);
+    expect(fs.readFileSync(path.join(dir, 'feodo.txt'), 'utf8')).toBe('3.3.3.3\n');
+    expect(l.info()[0].from).toBe('cache');
+    await l.refresh();
+    expect(fetch).toHaveBeenCalledTimes(1); // tentativo ricordato
+    t += H12 + 1;
+    await l.refresh();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('refresh solo se più vecchia di 12 ore; il download finisce in cache su disco', async () => {
     let t = 10_000;
     const fetch = respond({

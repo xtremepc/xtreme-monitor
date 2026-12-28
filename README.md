@@ -19,7 +19,8 @@
   - **abuse.ch Feodo Tracker** (server di controllo di botnet): `https://feodotracker.abuse.ch/downloads/ipblocklist.txt`.
     Condizioni: [abuse.ch Terms of Use](https://abuse.ch/terms-of-use/) e [pagina Feodo Tracker](https://feodotracker.abuse.ch/blocklist/):
     Feodo Tracker è «free to use without limitations according to Creative Commons principles (CC0)», anche per uso commerciale.
-    Nessuna chiave. **Copia inclusa: sì.**
+    Nessuna chiave. **Copia inclusa: no.** Nota: al 28/12/2026 i dataset di Feodo Tracker risultano vuoti (home
+    di abuse.ch) e la vecchia copia conteneva IP cloud riassegnati (falsi positivi), quindi resta solo il download a runtime.
   - **Spamhaus DROP** (reti dirottate o usate da criminali; v4 e v6):
     `https://www.spamhaus.org/drop/drop_v4.json` e `https://www.spamhaus.org/drop/drop_v6.json`. Condizioni:
     [DROP Terms](https://www.spamhaus.org/drop/terms/): uso gratuito, ma «nothing in these Terms shall be construed as
@@ -30,3 +31,9 @@
   - **Nodi di uscita Tor**: `https://check.torproject.org/torbulkexitlist` (un IP per riga, nessuna chiave). Il Tor Project
     non pubblica per questo elenco una licenza esplicita (servizio pubblico di verifica). **Copia inclusa: no**, solo
     download a runtime.
+  - **IPsum livello 5** (IP presenti in almeno 5 blacklist pubbliche: scelta prudente per limitare i falsi positivi):
+    `https://raw.githubusercontent.com/stamparm/ipsum/master/levels/5.txt`, repository
+    [stamparm/ipsum](https://github.com/stamparm/ipsum). Licenza: Unlicense (pubblico dominio), nessuna chiave.
+    **Copia inclusa: sì** (`data/lists/ipsum-5.txt`), più aggiornamento a runtime.
+  - **Deviazione accettata:** Spamhaus DROP, Tor e Feodo sono solo a runtime per ragioni di licenza o di qualità del dato;
+    al primo avvio senza rete è quindi disponibile solo la lista inclusa (IPsum 5).

@@ -12,7 +12,10 @@ const META = 'meta.json';
 // Fonti libere e senza chiave (verificate il 2026-12-28, vedi README «Dati di terze parti»).
 // bundle: la copia inclusa nel pacchetto è ammessa solo dove le condizioni lo permettono.
 const DEFAULT_SOURCES = [
-  { name: 'feodo', urls: ['https://feodotracker.abuse.ch/downloads/ipblocklist.txt'], file: 'feodo.txt', bundle: true },
+  // Feodo Tracker: dal 2026 i dataset risultano vuoti (home abuse.ch); solo download a runtime, nessuna copia inclusa.
+  { name: 'feodo', urls: ['https://feodotracker.abuse.ch/downloads/ipblocklist.txt'], file: 'feodo.txt', bundle: false },
+  // IPsum livello 5: IP presenti in almeno 5 blacklist pubbliche (Unlicense), scelta prudente contro i falsi positivi.
+  { name: 'ipsum-5', urls: ['https://raw.githubusercontent.com/stamparm/ipsum/master/levels/5.txt'], file: 'ipsum-5.txt', bundle: true },
   { name: 'spamhaus-drop', urls: ['https://www.spamhaus.org/drop/drop_v4.json', 'https://www.spamhaus.org/drop/drop_v6.json'], file: 'spamhaus-drop.txt', bundle: false },
   { name: 'tor-exit', urls: ['https://check.torproject.org/torbulkexitlist'], file: 'tor-exit.txt', bundle: false },
 ];
@@ -166,6 +169,7 @@ function createLists({ fetch, dir, bundledDir, now = Date.now, sources = DEFAULT
 
   async function refreshOne(src) {
     const cur = state.get(src.name);
+    if (cur.checkedAt !== undefined && now() - cur.checkedAt < REFRESH_MS) return; // tentativo recente (anche se scartato)
     if (cur.from && cur.from !== 'bundled' && cur.updatedAt !== null && now() - cur.updatedAt < REFRESH_MS) return;
     try {
       const text = await download(src);
@@ -173,6 +177,9 @@ function createLists({ fetch, dir, bundledDir, now = Date.now, sources = DEFAULT
       const count = parsed.v4.length + parsed.v6.length;
       if (count === 0 && parsed.bad > 0) throw new Error('risposta non valida'); // es. pagina HTML di errore
       const at = now();
+      // Una risposta vuota non cancella una lista buona (la fonte potrebbe essere davvero vuota):
+      // si tengono i dati vecchi e si ricorda il tentativo per non riscaricare di continuo.
+      if (count === 0 && cur.count > 0) { cur.checkedAt = at; return; }
       try {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, src.file), text);
