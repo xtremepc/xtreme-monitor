@@ -225,6 +225,8 @@ SensorSnap  = { source:'lhm'|'mac'|null, cpu:{ tempC|null, powerW|null, clocksMH
   - L'elenco viene da `si.processes()`: pid, ppid, name, path, user, cpu, mem e started.
   - Su Windows le descrizioni dei file si chiedono con una sola chiamata PowerShell per gruppo di percorsi nuovi (`(Get-Item -LiteralPath $p).VersionInfo.FileDescription`, con i percorsi passati come argomenti). Restano in cache per percorso.
   - Le icone vengono da `app.getFileIcon(path, { size:'small' })` come data URL, in cache.
+  - Disco per processo: su Windows `Get-CimInstance Win32_PerfFormattedData_PerfProc_Process` (IDProcess, IODataBytesPersec) ogni 4 s in un'unica chiamata; sul Mac `null` (non leggibile senza privilegi).
+  - La «rete per processo» della spec è il numero di connessioni (Task 4): i byte per processo richiederebbero un tracciamento a livello di kernel. Decisione del piano, da citare nel README.
 - [ ] **Step 4:** test → PASS.
 - [ ] **Step 5: Commit:** `feat: elenco processi con nomi comprensibili e icone`.
 
@@ -462,7 +464,7 @@ SensorSnap  = { source:'lhm'|'mac'|null, cpu:{ tempC|null, powerW|null, clocksMH
   - Barra laterale scura con logo, voci e «Sblocca tutto»; nascosto se già elevati, con lo stato «Tutto sbloccato».
   - Riquadri CPU (grafico 60 s su canvas), Memoria, Temperatura CPU (o «non disponibile» con il motivo e l'azione) e Rete; un riquadro GPU se c'è una GPU dedicata.
   - Mappa a puntini: `make-dots.mjs` genera `world-dots.json` da `world-atlas` `land-110m`, con passo 2,2° e proiezione equirettangolare 1000×470, come nella bozza.
-  - «Questo PC»: si posiziona sul centroide del paese dell'IP pubblico se noto, altrimenti su quello del paese del locale di sistema.
+  - «Questo PC»: si posiziona sul centroide del paese del sistema (regione del locale, con riserva sul fuso orario). Nessuna richiesta esterna per scoprire l'IP pubblico.
   - Archi per paese con il colore del livello; il punto sospetto pulsa, salvo con `prefers-reduced-motion`.
   - Clic su un punto → elenco delle connessioni e dei programmi verso quel paese.
   - Avvisi sotto la mappa: i 2 più gravi, con «Chiudi il processo» o «Dettagli». Senza avvisi, la frase «Nessun programma sospetto».
