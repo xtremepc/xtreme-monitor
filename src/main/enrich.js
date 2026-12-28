@@ -5,7 +5,7 @@ const { assess, connKey } = require('./risk');
 const RETRY_UNKNOWN_MS = 5 * 60 * 1000;
 
 // ipinfo/lists: oggetti con lookup(ip) e match(ip). Gli oggetti della cache di ipinfo non si toccano: si copia.
-function createEnricher({ ipinfo, lists, signature, platform, env, now = Date.now }) {
+function createEnricher({ ipinfo, lists, signature, platform, env, selfPid = null, selfDir = null, now = Date.now }) {
   let procsRaw = [];   // processi con conns già applicate (senza sign né risk)
   let connsRaw = [];
   let last = { byPid: new Map(), byConn: new Map(), alerts: [] };
@@ -37,7 +37,7 @@ function createEnricher({ ipinfo, lists, signature, platform, env, now = Date.no
       if (!cache.has(addr)) cache.set(addr, lookupIp(addr));
       return cache.get(addr);
     };
-    last = assess({ procs, conns: connsRaw, ipinfo: { lookup }, platform, env });
+    last = assess({ procs, conns: connsRaw, ipinfo: { lookup }, platform, env, selfPid, selfDir });
     return { procs, lookup };
   }
 

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createSignature, parseCodesign, parseSubjectOrg } = require('../../src/main/signature.js');
@@ -28,8 +28,8 @@ describe('parseCodesign', () => {
   it('Software Signing = Apple', () => {
     expect(parseCodesign(ok('', CODESIGN_APPLE))).toEqual({ status: 'signed', publisher: 'Apple', trusted: true });
   });
-  it('firma ad hoc -> unknown (nessun editore)', () => {
-    expect(parseCodesign(ok('', 'Executable=/x\nSignature=adhoc\nTeamIdentifier=not set\n'))).toEqual({ status: 'unknown', publisher: null, trusted: false });
+  it('firma ad hoc -> unsigned con adhoc:true', () => {
+    expect(parseCodesign(ok('', 'Executable=/x\nSignature=adhoc\nTeamIdentifier=not set\n'))).toEqual({ status: 'unsigned', adhoc: true, publisher: null, trusted: false });
   });
   it('"not signed at all" -> unsigned', () => {
     expect(parseCodesign(fail({ stderr: '/tmp/x: code object is not signed at all' }))).toEqual({ status: 'unsigned', publisher: null, trusted: false });
@@ -151,5 +151,45 @@ describe('createSignature (Windows)', () => {
     const run = async (_c, args) => ok(JSON.stringify(dataOf(decode(args)).map((p) => ({ Path: p, Status: 'Valid', Subject: 'CN=Piccola Ditta Srl, O=Piccola Ditta Srl' }))));
     const s = createSignature({ run, platform: 'win32', stat: stat() });
     expect(await s.check('C:\\a.exe')).toEqual({ status: 'signed', publisher: 'Piccola Ditta Srl', trusted: false });
+  });
+});
+
+describe('script PowerShell', () => {
+  it('lo script parte con la codifica UTF-8 dell output', async () => {
+    const scripts = [];
+    const run = async (_c, args) => { scripts.push(Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le')); return { ok: false, stdout: '', stderr: '', code: 1, timedOut: false }; };
+    const s = createSignature({ run, platform: 'win32', stat: stat() });
+    await s.check('C:\\a.exe');
+    expect(scripts[0].startsWith('[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;')).toBe(true);
+  });
+});
+
+describe('ritentativi per unknown e dimensione del gruppo', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+  it('unknown: riprova dopo 5 min, poi dopo 1 h, poi mai piu (stesso percorso+mtime)', async () => {
+    let t = 0; let n = 0;
+    const run = async () => { n++; return fail({ stderr: 'boom' }); };
+    const s = createSignature({ run, platform: 'darwin', stat: stat(), now: () => t });
+    await s.check('/a'); expect(n).toBe(1);
+    t = 4 * 60 * 1000; await s.check('/a'); expect(n).toBe(1);
+    t = 5 * 60 * 1000 + 1; await s.check('/a'); expect(n).toBe(2);
+    t += 30 * 60 * 1000; await s.check('/a'); expect(n).toBe(2);
+    t += 31 * 60 * 1000; await s.check('/a'); expect(n).toBe(3);
+    t += 100 * 3600 * 1000; await s.check('/a'); expect(n).toBe(3);
+  });
+  it('dopo un timeout il gruppo si dimezza fino a 5', async () => {
+    const sizes = [];
+    const dec = (args) => Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+    const run = async (_c, args) => {
+      const m = /FromBase64String\('([^']+)'\)/.exec(dec(args));
+      sizes.push(JSON.parse(Buffer.from(m[1], 'base64').toString('utf8')).length);
+      return fail({ timedOut: true });
+    };
+    const s = createSignature({ run, platform: 'win32', stat: stat() });
+    await Promise.all(Array.from({ length: 25 }, (_, i) => s.check(`C:\\a${i}.exe`)));
+    await Promise.all(Array.from({ length: 12 }, (_, i) => s.check(`C:\\b${i}.exe`)));
+    await Promise.all(Array.from({ length: 6 }, (_, i) => s.check(`C:\\c${i}.exe`)));
+    await Promise.all(Array.from({ length: 5 }, (_, i) => s.check(`C:\\d${i}.exe`)));
+    expect(sizes).toEqual([25, 12, 6, 5]);
   });
 });

@@ -42,4 +42,13 @@ describe('createEnricher', () => {
     e.onProcs([proc]); e.onProcs([proc]); e.onProcs([proc]);
     expect(n).toBe(1);
   });
+
+  it('selfPid e selfDir arrivano ad assess: il processo dell app non e segnalato', () => {
+    const me = { pid: 77, ppid: 1, name: 'Xtreme Monitor.exe', path: 'C:\\Users\\x\\AppData\\Local\\Temp\\xm\\Xtreme Monitor.exe', conns: 1, sign: null };
+    const signature = { peek: () => ({ status: 'unsigned', publisher: null, trusted: false }), check: async () => {} };
+    const e = createEnricher({ ipinfo, lists: { match: () => [] }, signature, platform: 'win32', env: { SystemRoot: 'C:\\Windows', TEMP: 'C:\\Users\\x\\AppData\\Local\\Temp', USERPROFILE: 'C:\\Users\\x' }, selfPid: 77, selfDir: 'C:\\Users\\x\\AppData\\Local\\Temp\\xm' });
+    e.onProcs([me]);
+    e.onConns([{ ...conns[0], pid: 77 }]);
+    expect(e.alerts()).toEqual([]);
+  });
 });

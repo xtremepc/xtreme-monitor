@@ -203,7 +203,9 @@ function start() {
     });
     // Firme dei programmi: controllate in sottofondo (massimo 4 alla volta), in cache per percorso + data.
     const signature = createSignature({ run, platform: process.platform, stat: (p) => fs.promises.stat(p) });
-    const enricher = createEnricher({ ipinfo, lists, signature, platform: process.platform, env: process.env });
+    const enricher = createEnricher({ ipinfo, lists, signature, platform: process.platform, env: process.env,
+      // L'app stessa (e la sua cartella) non si accusa da sola: vedi risk.js.
+      selfPid: process.pid, selfDir: path.dirname(process.execPath) });
     // Nessun permesso alla pagina (microfono, posizione, notifiche...): non ne serve nessuno.
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     createWindow(procs, conns, enricher);

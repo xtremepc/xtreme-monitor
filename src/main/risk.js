@@ -50,12 +50,18 @@ const SYSTEM_NAMES = {
 };
 
 // Mac: cartelle di sistema protette (SIP); i loro programmi non ricevono motivi deboli.
-const MAC_SYSTEM_DIRS = ['/System/', '/usr/libexec/', '/usr/sbin/', '/usr/bin/', '/bin/', '/sbin/', '/usr/lib/', '/Library/Apple/'];
+const MAC_SYSTEM_DIRS = ['/System', '/usr/libexec', '/usr/sbin', '/usr/bin', '/bin', '/sbin', '/usr/lib', '/Library/Apple'];
 // Mac: cartelle temporanee.
 const MAC_TEMP_DIRS = ['/tmp/', '/private/tmp/', '/private/var/folders/', '/var/folders/'];
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const TRUSTED_RE = new RegExp(`(^|[^a-z0-9])(${TRUSTED_PUBLISHERS.map((p) => escapeRe(p.toLowerCase())).join('|')})($|[^a-z0-9])`);
+// Solo a INIZIO nome (^nome\b): «Mario Google» o «Fake Microsoft» non sono fidati.
+const TRUSTED_RE = new RegExp(`^(${TRUSTED_PUBLISHERS.map((p) => escapeRe(p.toLowerCase())).join('|')})($|[^a-z0-9])`);
+
+// Produttore dell'app stessa (CompanyName del file, solo Windows). Si può falsificare (basta scriverlo
+// nei metadati di un exe): rischio accettato, perché il caso reale è l'app portatile non firmata che
+// gira da %TEMP% o da Downloads e non deve accusare sé stessa. Resta comunque valida la lista IP.
+const SELF_COMPANY = 'xtreme pc s.a.s. di ferrero carlo & c.';
 
 function isTrustedPublisher(name) {
   return typeof name === 'string' && name !== '' && TRUSTED_RE.test(name.toLowerCase());
@@ -86,7 +92,8 @@ function makePathTools(platform, env) {
   return { win, p, norm, under };
 }
 
-function assess({ procs = [], conns = [], ipinfo, platform, env = {} } = {}) {
+// selfPid/selfDir: processo e cartella dell'app stessa (process.pid, dirname(process.execPath)).
+function assess({ procs = [], conns = [], ipinfo, platform, env = {}, selfPid = null, selfDir = null } = {}) {
   const { win, p, norm, under } = makePathTools(platform, env);
   const sysRoot = env.SystemRoot || env.windir || 'C:\\Windows';
   const profile = win ? env.USERPROFILE : env.HOME;
@@ -110,11 +117,26 @@ function assess({ procs = [], conns = [], ipinfo, platform, env = {} } = {}) {
   const isSystemLocation = (file) => {
     if (!file) return false;
     if (win) return under(file, p.join(sysRoot, 'System32')) || under(file, p.join(sysRoot, 'SysWOW64'));
-    return MAC_SYSTEM_DIRS.some((d) => file.startsWith(d));
+    return MAC_SYSTEM_DIRS.some((d) => under(file, d));
   };
 
   const procByPid = new Map();
   for (const pr of procs) procByPid.set(pr.pid, pr);
+
+  // L'app stessa: il suo processo, i suoi discendenti, ciò che sta nella sua cartella e (Windows)
+  // i programmi con il nostro CompanyName. Esenti da ogni motivo tranne listed_ip (prova esterna).
+  const isSelf = (pr) => {
+    if (!pr) return false;
+    if (win && typeof pr.company === 'string' && pr.company.trim().toLowerCase() === SELF_COMPANY) return true;
+    if (selfDir && pr.path && under(pr.path, selfDir)) return true;
+    if (selfPid === null || selfPid === undefined) return false;
+    let cur = pr;
+    for (let i = 0; cur && i < 50; i++) { // 50: protegge da cicli nei ppid
+      if (cur.pid === selfPid) return true;
+      cur = procByPid.get(cur.ppid);
+    }
+    return false;
+  };
 
   // Connessioni per pid, con il loro ip e i motivi propri.
   const byConn = new Map();
@@ -148,6 +170,11 @@ function assess({ procs = [], conns = [], ipinfo, platform, env = {} } = {}) {
     if (bad.length) risk.reasons.push({ code: 'listed_ip', params: { ...base, lists: [...bad] } });
     if (listed.includes('tor-exit')) risk.reasons.push({ code: 'tor_exit', params: { ...base } });
     const pr = procByPid.get(c.pid);
+    if (isSelf(pr)) { // solo listed_ip
+      risk.reasons = risk.reasons.filter((r) => r.code === 'listed_ip');
+      risk.level = risk.reasons.length ? 2 : 0;
+      continue;
+    }
     if (SUSPICIOUS_PORTS.includes(c.remotePort) && !weakExempt(pr)) {
       risk.reasons.push({ code: 'suspicious_port', params: { ...base } });
     }
@@ -161,13 +188,17 @@ function assess({ procs = [], conns = [], ipinfo, platform, env = {} } = {}) {
     const reasons = [];
     const sign = pr.sign || null;
     const unsigned = Boolean(sign && sign.status === 'unsigned' && !sign.trusted); // unknown/null: mai
+    // Firma ad hoc (Mac, ogni binario nativo su Apple Silicon ne ha almeno una): vale come «non firmato»
+    // solo per unsigned_temp_internet, mai per unsigned_internet né public_listener_user_dir.
+    const adhoc = Boolean(sign && sign.adhoc);
     const exempt = weakExempt(pr);
+    const self = isSelf(pr);
     const publicConns = mine.filter((e) => e.isPublic);
     const internet = publicConns.length > 0;
     const kind = pr.path ? folderKind(pr.path) : null;
 
     // Nome di sistema da cartella sbagliata (solo Windows); WinSxS ospita copie legittime.
-    if (win && pr.path) {
+    if (win && pr.path && !self) {
       const dirs = SYSTEM_NAMES[String(pr.name || '').toLowerCase()];
       if (dirs && !under(pr.path, p.join(sysRoot, 'WinSxS'))) {
         const dir = norm(p.dirname(pr.path));
@@ -178,18 +209,19 @@ function assess({ procs = [], conns = [], ipinfo, platform, env = {} } = {}) {
       }
     }
 
-    if (unsigned && !exempt && internet) {
-      if (kind) reasons.push({ code: 'unsigned_temp_internet', params: { folder: kind } });
-      else reasons.push({ code: 'unsigned_internet', params: {} });
+    if (unsigned && !exempt && !self && internet) {
+      const translocated = !win && pr.path && pr.path.includes('/AppTranslocation/'); // app approvate da Gatekeeper
+      if (kind && translocated) { /* niente */ } else if (kind) reasons.push({ code: 'unsigned_temp_internet', params: { folder: kind } });
+      else if (!adhoc) reasons.push({ code: 'unsigned_internet', params: {} });
     }
 
-    if (isRemoteAccessTool(pr.name) && internet) {
+    if (!self && isRemoteAccessTool(pr.name) && internet) {
       reasons.push({ code: 'remote_access_active', params: { name: pr.name } });
     }
 
     // In ascolto su tutte le interfacce da una cartella utente: solo se la firma c'è ed è nota come
     // assente o di un editore non in elenco (unknown/non controllata: niente).
-    if (profile && pr.path && under(pr.path, profile) && !exempt && sign && (sign.status === 'unsigned' || (sign.status === 'signed' && !sign.trusted))) {
+    if (profile && pr.path && under(pr.path, profile) && !exempt && !self && !adhoc && sign && (sign.status === 'unsigned' || (sign.status === 'signed' && !sign.trusted))) {
       const l = mine.find((e) => e.conn.state === 'listen' && (e.conn.localAddr === '0.0.0.0' || e.conn.localAddr === '::'));
       if (l) reasons.push({ code: 'public_listener_user_dir', params: { port: l.conn.localPort } });
     }

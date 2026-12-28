@@ -1,5 +1,7 @@
 // Elenco dei processi (ProcInfo) con nomi comprensibili, icone e disco per processo.
 // conns, sign e protected sono segnaposto: li riempiono i task successivi (4, 7, 9).
+const fsp = require('node:fs/promises');
+const posix = require('node:path').posix;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v) => (typeof v === 'string' && v.trim() !== '' ? v : null);
 
@@ -9,21 +11,24 @@ const PS = ['-NoProfile', '-NonInteractive', '-EncodedCommand'];
 
 // -Command non passa i parametri come $args (li riunisce nel testo da interpretare), quindi i percorsi
 // viaggiano come dato: JSON in base64 dentro lo script codificato. Nessun percorso entra nel testo dello script.
+// PowerShell scrive nella codepage OEM: senza questo i percorsi con accenti tornano storpiati.
+const UTF8_OUT = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ';
+
 function encodeScript(script) {
   return Buffer.from(script, 'utf16le').toString('base64');
 }
 
 function descriptionsScript(paths) {
   const data = Buffer.from(JSON.stringify(paths), 'utf8').toString('base64');
-  return [
+  return UTF8_OUT + [
     "$ErrorActionPreference='SilentlyContinue'",
     `$paths = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${data}')) | ConvertFrom-Json`,
-    '$r = foreach ($p in $paths) { $d = $null; try { $d = (Get-Item -LiteralPath $p).VersionInfo.FileDescription } catch {}; [pscustomobject]@{ Path = $p; Description = $d } }',
+    '$r = foreach ($p in $paths) { $d = $null; $c = $null; try { $vi = (Get-Item -LiteralPath $p).VersionInfo; $d = $vi.FileDescription; $c = $vi.CompanyName } catch {}; [pscustomobject]@{ Path = $p; Description = $d; Company = $c } }',
     'ConvertTo-Json -InputObject @($r) -Compress',
   ].join('; ');
 }
 
-const DISK_SCRIPT = "$ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -InputObject @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Select-Object IDProcess, IODataBytesPersec) -Compress";
+const DISK_SCRIPT = UTF8_OUT + "$ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -InputObject @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Select-Object IDProcess, IODataBytesPersec) -Compress";
 
 function parseJsonList(stdout) {
   try {
@@ -49,8 +54,10 @@ function displayName(proc, { descriptions = {}, platform } = {}) {
   return name.replace(/\.exe$/i, '');
 }
 
-function createProcs({ si, run, platform, getFileIcon, now = Date.now }) {
+function createProcs({ si, run, platform, getFileIcon, now = Date.now, stat = (p) => fsp.stat(p) }) {
   const descriptions = {};       // percorso -> descrizione | null (chiesta una sola volta)
+  const companies = {};          // percorso -> CompanyName | null (Windows)
+  const isFile = new Map();      // Mac: candidato -> è un file?
   const icons = new Map();       // percorso -> data URL | null
   let disk = new Map();          // pid -> byte/s
   let diskAt = null;
@@ -63,7 +70,7 @@ function createProcs({ si, run, platform, getFileIcon, now = Date.now }) {
       const r = await run('powershell', [...PS, encodeScript(descriptionsScript(batch))], { timeout: 15000 });
       if (!r.ok) continue;
       for (const e of parseJsonList(r.stdout)) {
-        if (e && typeof e.Path === 'string' && batch.includes(e.Path)) descriptions[e.Path] = str(e.Description);
+        if (e && typeof e.Path === 'string' && batch.includes(e.Path)) { descriptions[e.Path] = str(e.Description); companies[e.Path] = str(e.Company); }
       }
     }
   }
@@ -83,15 +90,54 @@ function createProcs({ si, run, platform, getFileIcon, now = Date.now }) {
     disk = m;
   }
 
+  async function fileExists(p) {
+    if (isFile.has(p)) return isFile.get(p);
+    let ok = false;
+    try { const st = await stat(p); ok = Boolean(st && st.isFile()); } catch { ok = false; }
+    isFile.set(p, ok);
+    return ok;
+  }
+
+  // Mac: systeminformation dà la CARTELLA di argv[0] in path e il nome in command. Si cerca il file vero:
+  // cartella + command se è un file, altrimenti il comm di `ps` (se assoluto), altrimenti resta la cartella.
+  async function macPaths(rows) {
+    const out = new Map(); // pid -> percorso
+    const missing = [];
+    for (const p of rows) {
+      const folder = str(p.path);
+      const cmd = str(p.command);
+      if (!folder) continue;
+      const cand = cmd && !cmd.includes('/') ? posix.join(folder, cmd) : null;
+      if (cand && await fileExists(cand)) out.set(p.pid, cand);
+      else missing.push(p);
+    }
+    if (missing.length) {
+      const r = await run('ps', ['-axo', 'pid=,comm=']);
+      if (r.ok) {
+        const comm = new Map();
+        for (const line of String(r.stdout || '').split('\n')) {
+          const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(line);
+          if (m) comm.set(Number(m[1]), m[2]);
+        }
+        for (const p of missing) {
+          const c = comm.get(p.pid);
+          if (c && c.startsWith('/')) out.set(p.pid, c);
+        }
+      }
+    }
+    return out;
+  }
+
   async function list() {
     const res = await si.processes();
     const rows = (res && Array.isArray(res.list)) ? res.list : [];
+    const macReal = platform === 'darwin' ? await macPaths(rows) : null;
     if (platform === 'win32') {
       await loadDescriptions(rows.map((p) => str(p.path)).filter(Boolean));
       await loadDisk();
     }
     return rows.map((p) => {
-      const path = str(p.path);
+      const path = macReal ? (macReal.get(p.pid) || str(p.path)) : str(p.path);
       const rss = num(p.memRss);
       const started = Date.parse(String(p.started || '').replace(' ', 'T'));
       const pid = num(p.pid);
@@ -106,6 +152,7 @@ function createProcs({ si, run, platform, getFileIcon, now = Date.now }) {
         memBytes: rss === null ? 0 : rss * 1024, // si dà memRss in KB
         diskSec: platform === 'win32' && disk.has(pid) ? disk.get(pid) : null,
         startTime: Number.isFinite(started) ? started : null,
+        company: platform === 'win32' && path ? (companies[path] ?? null) : null,
         conns: 0,
         sign: null,
         protected: false,

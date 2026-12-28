@@ -6,8 +6,12 @@ const { isTrustedPublisher } = require('./risk');
 const MAX_PARALLEL = 4;
 const BATCH = 25;               // percorsi per chiamata PowerShell
 const COLLECT_MS = 10;          // attesa per raggruppare più percorsi in una chiamata
-const UNKNOWN_TTL_MS = 5 * 60 * 1000; // un 'unknown' si riprova dopo 5 minuti
+// Un 'unknown' si riprova dopo 5 minuti, poi dopo 1 ora, poi mai più (per quel percorso + data di modifica).
+const RETRY_AFTER_MS = [5 * 60 * 1000, 60 * 60 * 1000];
+const MIN_BATCH = 5;            // dopo un timeout il gruppo si dimezza, fino a 5
 const PS = ['-NoProfile', '-NonInteractive', '-EncodedCommand'];
+// PowerShell scrive nella codepage OEM: senza questo i percorsi con accenti tornano storpiati.
+const UTF8_OUT = '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ';
 
 const UNKNOWN = () => ({ status: 'unknown', publisher: null, trusted: false });
 
@@ -25,7 +29,7 @@ function parseSubjectOrg(subject) {
 // Come in procs.js: i percorsi viaggiano come dato (JSON in base64), mai nel testo dello script.
 function winScript(paths) {
   const data = Buffer.from(JSON.stringify(paths), 'utf8').toString('base64');
-  return [
+  return UTF8_OUT + [
     "$ErrorActionPreference='SilentlyContinue'",
     `$paths = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${data}')) | ConvertFrom-Json`,
     '$r = foreach ($p in $paths) { $st = $null; $sub = $null; try { $s = Get-AuthenticodeSignature -LiteralPath $p; $st = $s.Status.ToString(); if ($s.SignerCertificate) { $sub = $s.SignerCertificate.Subject } } catch {}; [pscustomobject]@{ Path = $p; Status = $st; Subject = $sub } }',
@@ -51,7 +55,9 @@ function parseCodesign(r) {
     return UNKNOWN();
   }
   const auth = [...text.matchAll(/^Authority=(.+)$/gm)].map((m) => m[1].trim());
-  if (!auth.length) return UNKNOWN(); // firma ad hoc (nessuna identità): né accusa né fiducia
+  // Firma ad hoc (nessuna identità): conta come «non firmato» solo per le regole che il motore di rischio
+  // le assegna (cartelle temporanee); la bandiera adhoc lo distingue dal non firmato vero.
+  if (!auth.length) return /Signature=adhoc/i.test(text) ? { status: 'unsigned', adhoc: true, publisher: null, trusted: false } : UNKNOWN();
   const first = auth[0];
   let publisher;
   if (/^Software Signing$/i.test(first) || /^Apple (Mac OS Application|iPhone OS Application) Signing$/i.test(first) || /^Apple Software$/i.test(first)) {
@@ -71,19 +77,26 @@ function macTarget(p) {
 
 function createSignature({ run, platform, stat, now = Date.now }) {
   const targetOf = (p) => (platform === 'darwin' ? macTarget(p) : p);
-  const cache = new Map();    // path -> { mtime, info, at }
+  const cache = new Map();    // path -> { mtime, info, at, tries }
+  let batchSize = BATCH;
   const inflight = new Map(); // path|mtime -> Promise
   const queue = [];           // { path, resolve }
   let active = 0;
   let timer = null;
 
-  const fresh = (e, mtime) => e && e.mtime === mtime && (e.info.status !== 'unknown' || now() - e.at < UNKNOWN_TTL_MS);
+  const fresh = (e, mtime) => {
+    if (!e || e.mtime !== mtime) return false;
+    if (e.info.status !== 'unknown') return true;
+    if (e.tries > RETRY_AFTER_MS.length) return true; // rinunciato
+    return now() - e.at < RETRY_AFTER_MS[e.tries - 1];
+  };
 
   async function checkBatch(items) {
     const out = new Map();
     if (platform === 'win32') {
       const paths = items.map((i) => i.path);
       const r = await run('powershell', [...PS, Buffer.from(winScript(paths), 'utf16le').toString('base64')], { timeout: 30000 });
+      if (r.timedOut) batchSize = Math.max(MIN_BATCH, Math.floor(batchSize / 2));
       if (r.ok) {
         try {
           const v = JSON.parse(String(r.stdout || '').trim());
@@ -100,7 +113,7 @@ function createSignature({ run, platform, stat, now = Date.now }) {
 
   function pump() {
     while (active < MAX_PARALLEL && queue.length) {
-      const items = queue.splice(0, platform === 'win32' ? BATCH : 1);
+      const items = queue.splice(0, platform === 'win32' ? batchSize : 1);
       active++;
       checkBatch(items).catch(() => new Map()).then((res) => {
         for (const it of items) it.resolve(res.get(it.path) || UNKNOWN());
@@ -125,7 +138,8 @@ function createSignature({ run, platform, stat, now = Date.now }) {
     const key = `${p}|${mtime}`;
     if (inflight.has(key)) return inflight.get(key);
     const task = enqueue(p).then((info) => {
-      cache.set(p, { mtime, info, at: now() });
+      const tries = hit && hit.mtime === mtime ? hit.tries + 1 : 1;
+      cache.set(p, { mtime, info, at: now(), tries });
       return info;
     }).finally(() => inflight.delete(key));
     inflight.set(key, task);

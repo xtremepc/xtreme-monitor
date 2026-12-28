@@ -69,7 +69,7 @@ describe('procs.list', () => {
   });
   it('Mac: diskSec null e nessuna chiamata a PowerShell', async () => {
     const calls = [];
-    const procs = createProcs({ si: fakeSi([proc({ name: 'Spotify', path: '/Applications/Spotify.app/Contents/MacOS/Spotify' })]), run: fakeRun(calls), platform: 'darwin', getFileIcon: async () => null, now: () => 0 });
+    const procs = createProcs({ si: fakeSi([proc({ name: 'Spotify', command: 'Spotify', path: '/Applications/Spotify.app/Contents/MacOS' })]), run: fakeRun(calls), platform: 'darwin', getFileIcon: async () => null, now: () => 0, stat: async () => ({ isFile: () => true }) });
     const [p] = await procs.list();
     expect(calls.length).toBe(0);
     expect(p.diskSec).toBeNull();
@@ -83,6 +83,52 @@ describe('procs.list', () => {
     expect(calls.length).toBe(1);
     t = 4100; await procs.list();
     expect(calls.length).toBe(2);
+  });
+});
+
+describe('procs.list: Mac, percorso del file reale', () => {
+  const folder = '/Applications/Google Chrome.app/Contents/Frameworks/X.framework/Helpers/Helper.app/Contents/MacOS';
+  it('cartella in path + nome in command -> percorso completo del file (stat in cache)', async () => {
+    const calls = []; let stats = 0;
+    const stat = async (p) => { stats++; return { isFile: () => p === `${folder}/Helper` }; };
+    const procs = createProcs({ si: fakeSi([proc({ name: 'Helper', command: 'Helper', path: folder })]), run: fakeRun(calls), platform: 'darwin', getFileIcon: async () => null, stat });
+    const [p] = await procs.list();
+    await procs.list();
+    expect(p.path).toBe(`${folder}/Helper`);
+    expect(calls).toHaveLength(0);
+    expect(stats).toBe(1);
+  });
+  it('file non trovato -> una chiamata ps per giro, usa comm se assoluto', async () => {
+    const calls = [];
+    const run = async (cmd, args) => { calls.push({ cmd, args }); return { ok: true, stdout: '  10 /Applications/Creative Cloud/CCXProcess\n  11 launchd\n', stderr: '', code: 0, timedOut: false }; };
+    const stat = async () => { throw new Error('ENOENT'); };
+    const si = fakeSi([proc({ pid: 10, name: 'Creative Cloud Content Manager.node', command: 'Creative Cloud Content Manager.node', path: '/Applications/Creative Cloud' }), proc({ pid: 11, name: 'launchd', command: 'launchd', path: '/sbin' })]);
+    const procs = createProcs({ si, run, platform: 'darwin', getFileIcon: async () => null, stat });
+    const list = await procs.list();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual({ cmd: 'ps', args: ['-axo', 'pid=,comm='] });
+    expect(list[0].path).toBe('/Applications/Creative Cloud/CCXProcess');
+    expect(list[1].path).toBe('/sbin'); // comm non assoluto: resta la cartella
+  });
+});
+
+describe('procs.list: Windows, CompanyName e UTF-8', () => {
+  it('company dal batch delle descrizioni; script con UTF-8', async () => {
+    const calls = [];
+    const run = async (cmd, args) => {
+      calls.push(args);
+      const text = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+      if (/Win32_Perf/.test(text)) return { ok: true, stdout: '[]', stderr: '', code: 0, timedOut: false };
+      return { ok: true, stdout: JSON.stringify([{ Path: CHROME, Description: 'Google Chrome', Company: 'Google LLC' }]), stderr: '', code: 0, timedOut: false };
+    };
+    const procs = createProcs({ si: fakeSi([proc()]), run, platform: 'win32', getFileIcon: async () => null, now: () => 0 });
+    const [p] = await procs.list();
+    expect(p.company).toBe('Google LLC');
+    for (const a of calls) expect(Buffer.from(a[a.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le').startsWith('[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;')).toBe(true);
+  });
+  it('Mac: company null', async () => {
+    const procs = createProcs({ si: fakeSi([proc({ command: 'x', path: '/usr/bin' })]), run: fakeRun([]), platform: 'darwin', getFileIcon: async () => null, stat: async () => ({ isFile: () => true }) });
+    expect((await procs.list())[0].company).toBeNull();
   });
 });
 

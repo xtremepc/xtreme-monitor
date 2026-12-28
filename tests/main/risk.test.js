@@ -14,6 +14,7 @@ const MENV = { HOME: '/Users/x' };
 const SIGNED_GOOGLE = { status: 'signed', publisher: 'Google LLC', trusted: true };
 const SIGNED_MS = { status: 'signed', publisher: 'Microsoft Corporation', trusted: true };
 const UNSIGNED = { status: 'unsigned', publisher: null, trusted: false };
+const ADHOC = { status: 'unsigned', adhoc: true, publisher: null, trusted: false };
 const UNKNOWN = { status: 'unknown', publisher: null, trusted: false };
 
 let nextPid = 100;
@@ -29,8 +30,8 @@ function fakeIpinfo(listedMap = {}) {
     },
   };
 }
-const win = (procs, conns, listed) => assess({ procs, conns, ipinfo: fakeIpinfo(listed), platform: 'win32', env: WENV });
-const mac = (procs, conns, listed) => assess({ procs, conns, ipinfo: fakeIpinfo(listed), platform: 'darwin', env: MENV });
+const win = (procs, conns, listed, extra = {}) => assess({ procs, conns, ipinfo: fakeIpinfo(listed), platform: 'win32', env: WENV, ...extra });
+const mac = (procs, conns, listed, extra = {}) => assess({ procs, conns, ipinfo: fakeIpinfo(listed), platform: 'darwin', env: MENV, ...extra });
 const codes = (r) => r.reasons.map((x) => x.code);
 
 describe('assess: casi normali (mai falsi allarmi)', () => {
@@ -264,11 +265,93 @@ describe('assess: regole generali', () => {
   });
 });
 
+describe('assess: il programma stesso (Ruling A)', () => {
+  const selfDir = 'C:\\Users\\x\\AppData\\Local\\Temp\\XtremeMonitor';
+  const self = () => proc({ pid: 500, ppid: 1, name: 'Xtreme Monitor.exe', path: `${selfDir}\\Xtreme Monitor.exe`, sign: UNSIGNED });
+  const extra = { selfPid: 500, selfDir };
+
+  it('il processo dell app, non firmato in Temp con internet -> normale', () => {
+    const p = self();
+    const r = win([p], [conn(p.pid), conn(p.pid, { remotePort: 4444 })], {}, extra);
+    expect(r.byPid.get(500)).toEqual({ level: 0, reasons: [] });
+    expect(r.alerts).toEqual([]);
+  });
+  it('un figlio (e nipote) dell app -> normale, anche fuori dalla cartella', () => {
+    const p = self();
+    const kid = proc({ pid: 501, ppid: 500, name: 'helper.exe', path: 'C:\\Users\\x\\Downloads\\h.exe', sign: UNSIGNED });
+    const grand = proc({ pid: 502, ppid: 501, name: 'g.exe', path: 'C:\\Users\\x\\Downloads\\g.exe', sign: UNSIGNED });
+    const r = win([p, kid, grand], [conn(500), conn(501), conn(502)], {}, extra);
+    expect(r.alerts).toEqual([]);
+  });
+  it('un programma dentro la cartella dell app -> normale; fuori no', () => {
+    const inside = proc({ name: 'Xtreme Radio.exe', path: `${selfDir}\\sub\\radio.exe`, sign: UNSIGNED });
+    const outside = proc({ name: 'o.exe', path: 'C:\\Users\\x\\Downloads\\o.exe', sign: UNSIGNED });
+    const r = win([inside, outside], [conn(inside.pid), conn(outside.pid)], {}, extra);
+    expect(r.byPid.get(inside.pid).level).toBe(0);
+    expect(r.byPid.get(outside.pid).level).toBe(2);
+  });
+  it('CompanyName Xtreme Pc (senza maiuscole) -> normale; altro nome no', () => {
+    // Si puo falsificare: accettato (vedi risk.js).
+    const a = proc({ name: 'r.exe', path: 'C:\\Users\\x\\Downloads\\r.exe', sign: UNSIGNED, company: 'XTREME PC S.A.S. DI FERRERO CARLO & C.' });
+    const b = proc({ name: 'r2.exe', path: 'C:\\Users\\x\\Downloads\\r2.exe', sign: UNSIGNED, company: 'Xtreme Pc' });
+    const r = win([a, b], [conn(a.pid), conn(b.pid)]);
+    expect(r.byPid.get(a.pid).level).toBe(0);
+    expect(r.byPid.get(b.pid).level).toBe(2);
+  });
+  it('listed_ip scatta comunque per il processo dell app', () => {
+    const p = self();
+    const r = win([p], [conn(500, { remoteAddr: '203.0.113.9' })], { '203.0.113.9': ['feodo'] }, extra);
+    expect(codes(r.byPid.get(500))).toEqual(['listed_ip']);
+    expect(r.byPid.get(500).level).toBe(2);
+  });
+});
+
+describe('assess: Mac, percorsi reali e firme ad hoc (Ruling B/C)', () => {
+  it('binario direttamente in /usr/bin e in /bin senza firma -> posizione di sistema, normale', () => {
+    const a = proc({ name: 'curl', path: '/usr/bin/curl', sign: UNSIGNED });
+    const b = proc({ name: 'sh', path: '/bin/sh', sign: UNSIGNED });
+    const r = mac([a, b], [conn(a.pid), conn(b.pid)]);
+    expect(r.alerts).toEqual([]);
+  });
+  it('/usr/binx/x non e di sistema', () => {
+    const a = proc({ name: 'x', path: '/usr/binx/x', sign: UNSIGNED });
+    expect(mac([a], [conn(a.pid)]).byPid.get(a.pid).level).toBe(1);
+  });
+  it('ad hoc in /private/var/folders/xx/T/ con internet -> livello 2', () => {
+    const p = proc({ name: 'drop', path: '/private/var/folders/xx/yy/T/drop', sign: ADHOC });
+    const r = mac([p], [conn(p.pid)]);
+    expect(r.byPid.get(p.pid).level).toBe(2);
+    expect(codes(r.byPid.get(p.pid))).toEqual(['unsigned_temp_internet']);
+  });
+  it('ad hoc brew in /opt/homebrew/bin con internet -> normale', () => {
+    const p = proc({ name: 'wget', path: '/opt/homebrew/bin/wget', sign: ADHOC });
+    expect(mac([p], [conn(p.pid)]).byPid.get(p.pid).level).toBe(0);
+  });
+  it('ad hoc in ascolto da cartella utente -> niente (non conta come non firmato)', () => {
+    const p = proc({ name: 'srv', path: '/Users/x/bin/srv', sign: ADHOC });
+    const r = mac([p], [conn(p.pid, { localAddr: '0.0.0.0', localPort: 8080, remoteAddr: null, remotePort: null, state: 'listen' })]);
+    expect(r.byPid.get(p.pid).level).toBe(0);
+  });
+  it('ad hoc sotto AppTranslocation -> normale', () => {
+    const p = proc({ name: 'App', path: '/private/var/folders/xx/yy/T/AppTranslocation/ABC/d/App.app/Contents/MacOS/App', sign: ADHOC });
+    expect(mac([p], [conn(p.pid)]).byPid.get(p.pid).level).toBe(0);
+  });
+  it('ad hoc nella cartella dell app stessa -> normale', () => {
+    const p = proc({ name: 'Xtreme Monitor', path: '/private/var/folders/xx/yy/T/xm/Xtreme Monitor', sign: ADHOC });
+    expect(mac([p], [conn(p.pid)], {}, { selfPid: 1, selfDir: '/private/var/folders/xx/yy/T/xm' }).byPid.get(p.pid).level).toBe(0);
+  });
+});
+
 describe('editori fidati e programmi di controllo remoto', () => {
   it('editori noti, senza distinzione di maiuscole', () => {
     for (const n of ['Microsoft Corporation', 'GOOGLE LLC', 'Apple', 'Valve Corp.', 'NVIDIA Corporation', 'Advanced Micro Devices, Inc.', 'Avast Software s.r.o.', 'Gen Digital Inc.', 'Bitdefender SRL', 'Mozilla Corporation']) {
       expect(isTrustedPublisher(n), n).toBe(true);
     }
+  });
+  it('l editore conta solo a inizio nome (Mario Google non e fidato)', () => {
+    expect(isTrustedPublisher('Mario Google')).toBe(false);
+    expect(isTrustedPublisher('Fake Microsoft Corporation')).toBe(false);
+    expect(isTrustedPublisher('Google LLC')).toBe(true);
   });
   it('editori sconosciuti o solo simili nel nome non sono fidati', () => {
     for (const n of ['Intelligent Malware Ltd', 'Samsung Electronics', null, '', 'Amdocs']) {
