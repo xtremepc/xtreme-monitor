@@ -1,4 +1,4 @@
-// Campioni di prestazioni da systeminformation. Ogni valore mancante è null, mai 0 o inventato.
+// Campioni di prestazioni da systeminformation (PerfSample + diskIO:{ readSec, writeSec } di sistema, byte/s). Ogni valore mancante è null, mai 0 o inventato.
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const val = (r) => (r.status === 'fulfilled' ? r.value : null);
 
@@ -25,6 +25,12 @@ function matchDiskIO(fsEntry, devices) {
     return fsEntry.fs && diskKey(fsEntry.fs) === diskKey(d.name) && diskKey(d.name) !== '';
   });
   return found.length === 1 ? found[0] : null;
+}
+
+// Somma dei soli valori noti; null se nessuno lo è.
+function sumKnown(list, key) {
+  const nums = list.map((x) => num(x[key])).filter((n) => n !== null);
+  return nums.length ? nums.reduce((a, b) => a + b, 0) : null;
 }
 
 function mapBattery(b) {
@@ -85,6 +91,8 @@ function createPerf({ si, now = Date.now }) {
         const io = ioFor(d);
         return { mount: d.mount, label: d.fs || null, size: num(d.size), used: num(d.used), readSec: io.r, writeSec: io.w };
       }),
+      // Velocità disco di sistema in byte/s (somma di disksIO().disks[]), null se non disponibile.
+      diskIO: { readSec: sumKnown(devices, 'rx_sec'), writeSec: sumKnown(devices, 'wx_sec') },
       battery: mapBattery(val(bat)),
       uptime: t ? num(t.uptime) : null,
     };

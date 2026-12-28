@@ -117,6 +117,21 @@ describe('perf.sample dischi', () => {
   });
 });
 
+describe('perf.sample diskIO', () => {
+  it('totale di sistema in byte/s sommando i dischi', async () => {
+    const perf = createPerf({ si: fakeSi({ disksIO: async () => ({ disks: [
+      { name: 'a', rx_sec: 10, wx_sec: null }, { name: 'b', rx_sec: 5, wx_sec: null },
+    ] }) }) });
+    const s = await perf.sample();
+    expect(s.diskIO).toEqual({ readSec: 15, writeSec: null });
+  });
+  it('disksIO che rifiuta → null', async () => {
+    const perf = createPerf({ si: fakeSi({ disksIO: async () => { throw new Error('x'); } }) });
+    const s = await perf.sample();
+    expect(s.diskIO).toEqual({ readSec: null, writeSec: null });
+  });
+});
+
 describe('perf.static', () => {
   it('mappa le informazioni statiche', async () => {
     const perf = createPerf({
